@@ -5,7 +5,7 @@ using Parallax.Core;
 
 namespace Parallax.Cli;
 
-internal static class Program
+internal static partial class Program
 {
     private static int Main(string[] args)
     {
@@ -17,6 +17,7 @@ internal static class Program
                 [] or ["--help"] or ["help"] => new
                 {
                     build = Product.Build,
+                    fieldCommands = FieldHelp,
                     commands = new[]
                     {
                         "validate <scenario.json>", "verify-suite <folder> --trace-dir <new folder>",
@@ -27,6 +28,7 @@ internal static class Program
                 },
                 ["validate", var file] => Validate(file),
                 ["verify-suite", var folder, "--trace-dir", var dest] => Suite(folder, dest),
+                ["field", .. var field] => Field(field),
                 ["mods", "validate", .. var options] => Mods(Parse(options, "--root", "--profile", "--lock")),
                 ["run", .. var options] => Run(Parse(options, "--root", "--profile", "--trace", "--out")),
                 ["replay", var folder, "--verify"] => Replay(folder),

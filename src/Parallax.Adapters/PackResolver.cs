@@ -2,6 +2,8 @@ using System.Collections.Immutable;
 using System.Text;
 using System.Text.RegularExpressions;
 using Parallax.App;
+using Parallax.App.Fields;
+using Parallax.Core.Fields;
 using static Parallax.Adapters.BoundedFiles;
 
 namespace Parallax.Adapters;
@@ -12,7 +14,7 @@ public sealed record PackInfo(string Folder, string? Name, string? Version, stri
 /// An explicit root is a complete workspace (CLI and frozen recordings).
 /// Installed content always resolves pf.base in the application's read-only directory.
 /// </summary>
-public sealed class PackResolver : IContentSource
+public sealed partial class PackResolver : IContentSource
 {
     private const string PackPattern = @"[a-z][a-z0-9]*(\.[a-z][a-z0-9]*)+";
     private const string LocalPattern = @"[a-z][a-z0-9_-]*";
@@ -53,7 +55,7 @@ public sealed class PackResolver : IContentSource
         }
     }
 
-    private static Manifest ValidateManifest(byte[] bytes, string id)
+    private static Manifest ValidateManifest(byte[] bytes, string id, bool fields)
     {
         var pack = JsonData.Read<Manifest>(bytes);
         Require(pack.ModApi == 1, "API", "Only data MOD API 1 is supported.", "$.modApi");
@@ -73,16 +75,20 @@ public sealed class PackResolver : IContentSource
             Require(paths.Add(entry.File), "DUP_PATH", "Duplicate file path.", at + ".file");
             Require(Matches(entry.Id, 48, LocalPattern), "ID", "Invalid local ID.", at + ".id");
             Require(ids.Add(entry.Id), "DUP_ID", "Duplicate local ID.", at + ".id");
-            Require(entry.Kind is "scenario" or "palette", "UNSUPPORTED_KIND", "Unsupported data type.", at + ".kind");
+            Require(entry.Kind is "scenario" or "palette" || fields && FieldDefinitions.Supports(entry.Kind), "UNSUPPORTED_KIND", "Unsupported data type.", at + ".kind");
         }
         return pack;
     }
 
-    public IEnumerable<PackInfo> Inspect()
+    public IEnumerable<PackInfo> Inspect(bool fields = false)
     {
         IEnumerable<string> Candidates()
         {
-            if (baseRoot != root) yield return Inside(baseRoot, Base);
+            if (baseRoot != root)
+            {
+                yield return Inside(baseRoot, Base);
+                if (fields && Directory.Exists(Inside(baseRoot, Survey))) yield return Inside(baseRoot, Survey);
+            }
             if (!Directory.Exists(root)) yield break;
             NoLinks(root);
             foreach (var path in Directory.EnumerateDirectories(root).Order(StringComparer.Ordinal))
@@ -94,8 +100,8 @@ public sealed class PackResolver : IContentSource
             PackInfo result;
             try
             {
-                Require(id != Base || dir == Inside(baseRoot, Base), "RESERVED", "The base ID is reserved.");
-                var manifest = ValidateManifest(ReadInside(dir, "manifest.json", ManifestLimit), id);
+                Require(dir == DirectoryFor(id, fields), "RESERVED", "A built-in ID is reserved.");
+                var manifest = ValidateManifest(ReadInside(dir, "manifest.json", ManifestLimit), id, fields);
                 result = new(id, manifest.Name, manifest.Version, null);
             }
             catch (ValidationError e) { result = new(id, null, null, e.Code); }
@@ -104,9 +110,26 @@ public sealed class PackResolver : IContentSource
         }
     }
 
-    private string DirectoryFor(string id) => Inside(id == Base ? baseRoot : root, id);
+    private const string Survey = "pf.survey";
+    private string DirectoryFor(string id, bool fields) =>
+        Inside(id == Base || fields && id == Survey ? baseRoot : root, id);
+    private sealed record Selection(ContentLock Lock, ImmutableDictionary<string, ImmutableArray<byte>> Files,
+        ScenarioDraft? Draft, Palette Palette, FieldScenario? Field);
+
 
     public MatchContent Resolve(Profile profile)
+    {
+        var config = Load(profile, false);
+        return new(config.Lock, config.Files, config.Draft!, config.Palette);
+    }
+
+    public FieldContent ResolveField(Profile profile, FieldScenario? snapshot = null)
+    {
+        var config = Load(profile, true, snapshot);
+        return new(config.Lock, config.Files, config.Field!, config.Palette);
+    }
+
+    private Selection Load(Profile profile, bool fields, FieldScenario? snapshot = null)
     {
         Require(profile.ProfileVersion == 1, "VERSION", "Expected profile version 1.");
         CheckRefs(profile.Enabled, 1, MaxPacks);
@@ -125,13 +148,13 @@ public sealed class PackResolver : IContentSource
                     continue;
                 }
                 Require(selected.Count < MaxPacks, "SIZE", "Too many active packs.");
-                string dir = DirectoryFor(id);
+                string dir = DirectoryFor(id, fields);
                 // Do not silently resolve folder aliases on case-insensitive file systems.
                 NoLinks(dir);
                 Require(Directory.EnumerateDirectories(Path.GetDirectoryName(dir)!, id)
                     .Any(p => Path.GetFileName(p) == id), "ID", "Folder spelling must match the pack ID.");
                 var bytes = ReadInside(dir, "manifest.json", ManifestLimit);
-                var pack = ValidateManifest(bytes, id);
+                var pack = ValidateManifest(bytes, id, fields);
                 Require(pack.Version == next.Ref.Version, "VERSION",
                     $"{next.Route}: expected {next.Ref.Version}, found {pack.Version}.");
                 selected.Add(id, (pack, bytes));
@@ -166,6 +189,7 @@ public sealed class PackResolver : IContentSource
         var files = ImmutableDictionary.CreateBuilder<string, ImmutableArray<byte>>(StringComparer.Ordinal);
         var locks = ImmutableArray.CreateBuilder<LockedPack>();
         ScenarioDraft? scenario = null;
+        var definitions = fields ? new FieldDefinitions() : null;
         Palette? palette = null;
         long total = 0;
         foreach (string id in order)
@@ -188,15 +212,16 @@ public sealed class PackResolver : IContentSource
             {
                 try
                 {
-                    var bytes = ReadInside(DirectoryFor(id), entry.File, DataLimit);
+                    var bytes = ReadInside(DirectoryFor(id, fields), entry.File, DataLimit);
                     string key = id + ":" + entry.Id;
-                    if (entry.Kind == "scenario")
+                    bool survey = definitions != null && entry.Kind != "palette" && definitions.Add(pack, entry, key, bytes);
+                    if (!survey && entry.Kind == "scenario")
                     {
                         var draft = JsonData.Scenario(bytes);
                         Require(draft.ScenarioId == entry.Id, "ID", "Scenario and definition IDs differ.");
                         if (profile.Scenario == key) scenario = draft;
                     }
-                    else
+                    else if (entry.Kind == "palette")
                     {
                         var colors = JsonData.Read<Palette>(bytes);
                         foreach (var color in new[] { colors.TeamA, colors.TeamB, colors.Marker })
@@ -212,8 +237,9 @@ public sealed class PackResolver : IContentSource
             string lines = string.Concat(hashes.Select(h => $"{h.Key}\t{h.Value}\n"));
             locks.Add(new(id, pack.Version, JsonData.Digest(Encoding.ASCII.GetBytes(lines))));
         }
-        if (scenario == null || palette == null)
+        if (!fields && scenario == null || palette == null)
             throw new ValidationError("REFERENCE", "Select an enabled scenario and palette of the required type.");
-        return new(new(1, locks.ToImmutable(), profile.Scenario, profile.Palette), files.ToImmutable(), scenario, palette);
+        var field = fields ? definitions!.Resolve(profile.Scenario, palette, snapshot) : null;
+        return new(new(1, locks.ToImmutable(), profile.Scenario, profile.Palette), files.ToImmutable(), scenario, palette, field);
     }
 }

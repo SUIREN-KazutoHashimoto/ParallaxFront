@@ -7,33 +7,52 @@ internal enum CameraMode { Free, Overview, Follow }
 /// <summary>A metre-scale spectator rig, independent of the match clock and of the units' decisions.</summary>
 internal sealed class FieldCamera(Camera3D lens)
 {
-    private Landscape ground = null!;
+    private Func<float, float, float> height = null!;
+    private Archipelago? islands;
+    private float roadZ, followLift, ceiling;
     private Vector3 eye;
     private float yaw, pitch;
     private float distance;
     private bool flight;
     public CameraMode Mode { get; private set; }
-    public float Height => eye.Y - ground.Height(eye.X, eye.Z);
+    public float Height => eye.Y - height(eye.X, eye.Z);
     public float Heading => Mathf.PosMod(Mathf.RadToDeg(yaw), 360);
     public float ZoomLevel => 65f / lens.Fov;
 
     public void Setup(Landscape landscape)
     {
-        ground = landscape;
+        height = landscape.Height;
+        roadZ = landscape.RoadZ;
+        ceiling = 650;
+        Configure();
+        Roadside();
+    }
+
+    public void Setup(Archipelago map, bool reset)
+    {
+        height = map.Height;
+        islands = map;
+        ceiling = Mathf.Max(850, Mathf.Max(map.Depth * 1.82f, map.Width * 1.23f)) + 100;
+        Configure();
+        if (reset) Overview();
+        else Apply();
+    }
+
+    private void Configure()
+    {
         lens.Near = .085f;
         lens.Far = 5200;
         lens.Projection = Camera3D.ProjectionType.Perspective;
         lens.KeepAspect = Camera3D.KeepAspectEnum.Height;
-        Roadside();
     }
 
     public void Roadside()
     {
         Mode = CameraMode.Free;
         lens.Fov = 56;
-        eye = new(-8.5f, 0, ground.RoadZ + 5.4f);
-        eye.Y = ground.Height(eye.X, eye.Z) + 2.65f;
-        LookToward(new(4.75f, ground.Height(4.75f, ground.RoadZ) + 1.4f, ground.RoadZ));
+        eye = new(-8.5f, 0, roadZ + 5.4f);
+        eye.Y = height(eye.X, eye.Z) + 2.65f;
+        LookToward(new(4.75f, height(4.75f, roadZ) + 1.4f, roadZ));
         Apply();
     }
 
@@ -41,8 +60,19 @@ internal sealed class FieldCamera(Camera3D lens)
     {
         Mode = CameraMode.Overview;
         lens.Fov = 49;
-        eye = new(189, 268, ground.RoadZ + 182);
-        LookToward(new(200, 0, ground.RoadZ - 5));
+        if (islands == null)
+        {
+            eye = new(189, 268, roadZ + 182);
+            LookToward(new(200, 0, roadZ - 5));
+        }
+        else
+        {
+            float altitude = Mathf.Max(islands.Width / 1.58f, islands.Depth) * 1.30f + 45;
+            var center = new Vector3((islands.Width - Archipelago.Spacing) / 2, islands.Sea,
+                (islands.Depth - Archipelago.Spacing) / 2);
+            eye = center + new Vector3(0, altitude, altitude * .35f);
+            LookToward(center);
+        }
         Apply();
     }
 
@@ -62,6 +92,7 @@ internal sealed class FieldCamera(Camera3D lens)
     {
         Mode = CameraMode.Follow;
         flight = airborne;
+        followLift = airborne ? .2f : 1.25f;
         lens.Fov = 60;
         distance = airborne ? 16 : 9;
         yaw = airborne ? 1.26f : 1.05f;
@@ -69,10 +100,31 @@ internal sealed class FieldCamera(Camera3D lens)
         Track(position);
     }
 
+    public void Visit(Vector3 position, string layer, bool follow)
+    {
+        Mode = follow ? CameraMode.Follow : CameraMode.Free;
+        flight = layer == "air";
+        lens.Fov = 55;
+        followLift = layer switch { "air" => .2f, "underwater" => 0f, "surface" => 1.45f, _ => 1.25f };
+        distance = layer switch { "air" or "surface" => 16f, "underwater" => 6.4f, _ => 10.5f };
+        yaw = 1.00f;
+        pitch = layer switch { "air" => -.32f, "underwater" => -.035f, "surface" => -.19f, _ => -.11f };
+        var anchor = position + Vector3.Up * followLift;
+        // A shoreline can rise behind the camera. Prefer a clear view of the selected actor.
+        for (int turn = 0; turn < 8; turn++)
+        {
+            var point = anchor - Direction * distance;
+            if (height(point.X, point.Z) + .6f <= point.Y && (layer != "underwater" || point.Y < islands!.Sea)) break;
+            yaw += Mathf.Pi / 4;
+        }
+        eye = anchor - Direction * distance;
+        Apply();
+    }
+
     public void Track(Vector3 position)
     {
         if (Mode != CameraMode.Follow) return;
-        eye = position + Vector3.Up * (flight ? .2f : 1.25f) - Direction * distance;
+        eye = position + Vector3.Up * followLift - Direction * distance;
         Apply();
     }
 
@@ -134,9 +186,19 @@ internal sealed class FieldCamera(Camera3D lens)
 
     private void Apply()
     {
-        eye.X = Mathf.Clamp(eye.X, -260, 660);
-        eye.Z = Mathf.Clamp(eye.Z, ground.RoadZ - 370, ground.RoadZ + 370);
-        eye.Y = Mathf.Clamp(eye.Y, ground.Height(eye.X, eye.Z) + .45f, 650);
+        if (islands == null)
+        {
+            eye.X = Mathf.Clamp(eye.X, -260, 660);
+            eye.Z = Mathf.Clamp(eye.Z, roadZ - 370, roadZ + 370);
+        }
+        else
+        {
+            eye.X = Mathf.Clamp(eye.X, -420, islands.Width + 420);
+            eye.Z = Mathf.Clamp(eye.Z, -420, islands.Depth + 690);
+        }
+        eye.Y = Mathf.Clamp(eye.Y, height(eye.X, eye.Z) + .45f, ceiling);
+        // Retain depth precision above the archipelago without clipping the ground on descent.
+        lens.Near = islands == null ? .085f : Mathf.Clamp(Height * .012f, .075f, 4);
         lens.LookAtFromPosition(eye, eye + Direction, Vector3.Up);
     }
 }

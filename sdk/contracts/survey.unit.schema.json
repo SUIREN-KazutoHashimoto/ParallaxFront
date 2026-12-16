@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Parallax Front survey-v1 unit",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "nameKey", "layer", "shapeId", "colorKey", "ruleId", "stepTicks"],
+  "properties": {
+    "id": {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,47}(?![\\s\\S])"},
+    "nameKey": {"type": "string", "maxLength": 113, "pattern": "^[a-z][a-z0-9]*(\\.[a-z][a-z0-9]*)+:[a-z][a-z0-9_-]{0,47}(?![\\s\\S])"},
+    "layer": {"enum": ["ground", "surface", "underwater", "air"]},
+    "shapeId": {"enum": ["truck", "boat", "sub", "vtol"]},
+    "colorKey": {"const": "team"},
+    "ruleId": {"const": "collect-v1"},
+    "stepTicks": {"type": "integer", "minimum": 1, "maximum": 10}
+  },
+  "oneOf": [
+    {"properties": {"layer": {"const": "ground"}, "shapeId": {"const": "truck"}}},
+    {"properties": {"layer": {"const": "surface"}, "shapeId": {"const": "boat"}}},
+    {"properties": {"layer": {"const": "underwater"}, "shapeId": {"const": "sub"}}},
+    {"properties": {"layer": {"const": "air"}, "shapeId": {"const": "vtol"}}}
+  ]
+}

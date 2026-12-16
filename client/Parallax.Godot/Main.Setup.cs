@@ -193,7 +193,9 @@ public partial class Main
 
         var footer = setupFooter = Card(root, 24, 714, 1040, 162, Surface, Line);
         Text(footer, "勝利条件", 30, 18, 300, 32, 17, Mint, Bold);
-        goal = Text(footer, "", 30, 57, 652, 38, 21, White, Bold);
+        goal = Text(footer, "", 30, 57, 570, 38, 21, White, Bold);
+        Button(footer, "広域マップ   →", 605, 38, 170, 52, () => Guard(EnterFields), 17,
+            tooltip: "陸と海を生成して観戦する");
         Text(footer, "開始後は自動で進行します。個体視点に切り替えると、駒が受け取った情報を確認できます。",
             30, 106, 770, 32, 15, Muted);
         Rect(footer, 800, 23, 1, 116, Line);

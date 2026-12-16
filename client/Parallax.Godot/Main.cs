@@ -31,6 +31,28 @@ public partial class Main : Node
     private double noticeSeconds;
     private long lastUpdate;
 
+    private FieldDesk? fieldDesk;
+
+    private void EnterFields()
+    {
+        if (!editing || fieldDesk != null) return;
+        var fields = library.Fields;
+        var content = fields.BuiltIn("integrated");
+        board.EndLook();
+        board.BlockInput = true;
+        root.Visible = false;
+        fieldDesk = Add(GetNode<CanvasLayer>("Hud"), new FieldDesk(), 0, 0, 1440, 900);
+        fieldDesk.Initialize(fields, content, manualClock, LeaveFields);
+    }
+
+    private void LeaveFields()
+    {
+        fieldDesk?.QueueFree();
+        fieldDesk = null;
+        root.Visible = true;
+        Refresh();
+    }
+
     public override void _Ready()
     {
         Engine.MaxFps = 60;
@@ -39,7 +61,7 @@ public partial class Main : Node
         Rect(root, 0, 0, 1440, 900, Ink);
         string? evidence = null;
 #if DEBUG
-        if (OS.GetCmdlineUserArgs() is ["--check-ui" or "--flight-preview", var folder])
+        if (OS.GetCmdlineUserArgs() is ["--check-ui" or "--flight-preview" or "--check-fields", var folder])
         {
             evidence = Path.GetFullPath(folder);
             if (Directory.Exists(evidence)) { GD.PrintErr("Evidence path already exists."); GetTree().Quit(2); return; }
@@ -68,6 +90,11 @@ public partial class Main : Node
             if (evidence != null)
             {
                 if (OS.GetCmdlineUserArgs()[0] == "--flight-preview") CaptureFlight(evidence);
+                else if (OS.GetCmdlineUserArgs()[0] == "--check-fields")
+                {
+                    EnterFields();
+                    fieldDesk!.Check(evidence);
+                }
                 else CheckUi(evidence);
             }
 #endif
@@ -316,6 +343,7 @@ public partial class Main : Node
 
     public override void _UnhandledKeyInput(InputEvent input)
     {
+        if (fieldDesk != null) return;
         if (input is not InputEventKey { Pressed: true, Echo: false } key) return;
         if (overlay != null)
         {

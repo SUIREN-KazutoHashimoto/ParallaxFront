@@ -6,15 +6,11 @@ using static Parallax.Client.Ui;
 namespace Parallax.Client;
 
 /// <summary>All visible actors and tags are generated from the current perspective's projection.</summary>
-internal partial class BoardView : Control
+internal partial class BoardView : SpectatorViewport
 {
-    private readonly SubViewport viewport = new();
-    private readonly Node3D scene = new() { Name = "BoardView" };
-    private readonly Camera3D camera = new() { Name = "CameraRig" };
     private readonly Dictionary<string, Node3D> pieces = [];
     private readonly Dictionary<string, float> targets = [];
     private readonly Dictionary<string, Rect2> pickRegions = [];
-    private TextureRect texture = null!;
     private Node3D beacon = null!, land = null!, actors = null!;
     private Landscape terrain = null!;
     private Board map;
@@ -22,50 +18,15 @@ internal partial class BoardView : Control
     private string? selected;
     private Observation current = null!;
     private bool isGlobal;
-    private bool looking;
-    private Vector2 pointer;
     private float slideTime;
     private double animationFrom, animationTime;
     private readonly Dictionary<string, float> previous = [];
 
     public event Action<string?>? Picked;
     public event Action<int>? Placed;
-    public event Action? CameraChanged;
     public bool Editing { get; set; }
-    public bool BlockInput { get; set; }
-    public bool Clean { get; set; }
-    public FieldCamera Rig { get; private set; } = null!;
-    public bool Following => Rig.Mode == CameraMode.Follow;
     public int MarkerX => current.MarkerX;
     public string[] VisibleIds => pieces.Where(p => p.Value.Visible).Select(p => p.Key).ToArray();
-
-    public void Initialize()
-    {
-        ClipContents = true;
-        MouseFilter = MouseFilterEnum.Stop;
-        viewport.Size = (Vector2I)Size;
-        viewport.OwnWorld3D = true;
-        viewport.Msaa3D = Viewport.Msaa.Disabled;
-        viewport.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
-        AddChild(viewport);
-        viewport.AddChild(scene);
-        scene.AddChild(camera);
-        camera.Current = true;
-        Rig = new(camera);
-        texture = Add(this, new TextureRect
-        {
-            Material = new ShaderMaterial { Shader = GD.Load<Shader>("res://Lens.gdshader") },
-            Texture = viewport.GetTexture(), ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-            MouseFilter = MouseFilterEnum.Ignore
-        }, 0, 0, Size.X, Size.Y);
-        texture.ShowBehindParent = true;
-        Resized += () =>
-        {
-            viewport.Size = (Vector2I)Size;
-            texture.Size = Size;
-            DrawScene();
-        };
-    }
 
     public void Configure(ScenarioSnapshot scenario, Palette colors)
     {
@@ -155,9 +116,7 @@ internal partial class BoardView : Control
         DrawScene();
     }
 
-    public void Overview() { Rig.Overview(); DrawScene(); }
     public void Roadside() { Rig.Roadside(); DrawScene(); }
-    public void FreeCamera() { Rig.Free(); DrawScene(); }
     public void Follow()
     {
         if (selected == null || !targets.ContainsKey(selected)) return;
@@ -165,14 +124,10 @@ internal partial class BoardView : Control
         DrawScene();
     }
 
-    public void Zoom(float ratio) { Rig.Zoom(ratio); DrawScene(); }
 
-    private void DrawScene()
+    protected override void UpdateLens()
     {
         if (Following && selected != null && targets.ContainsKey(selected)) Rig.Track(pieces[selected].Position);
-        viewport.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
-        QueueRedraw();
-        CameraChanged?.Invoke();
     }
 
     public float InterpolationSeconds { get; set; } = .1f;
@@ -198,65 +153,26 @@ internal partial class BoardView : Control
             }
             changed = true;
         }
-        if (!BlockInput && GetViewport().GuiGetFocusOwner() is not LineEdit && GetWindow().HasFocus())
-            changed |= Rig.Process(delta);
+        changed |= Fly(delta);
         if (changed) DrawScene();
     }
 
-    public void EndLook()
+    protected override void Hit(Vector2 point)
     {
-        if (!looking) return;
-        looking = false;
-        Godot.Input.MouseMode = Godot.Input.MouseModeEnum.Visible;
-        GetViewport().WarpMouse(pointer);
-    }
-
-    public override void _Input(InputEvent input)
-    {
-        if (!looking) return;
-        if (input is InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: false } ||
-            input is InputEventKey { Keycode: Key.Escape } || BlockInput)
-            EndLook();
-        if (looking && input is InputEventMouseMotion motion)
-        {
-            Rig.Look(motion.Relative);
-            DrawScene();
-            GetViewport().SetInputAsHandled();
-        }
-    }
-
-    public override void _GuiInput(InputEvent input)
-    {
-        if (BlockInput) return;
-        if (input is InputEventMouseMotion drag && (drag.ButtonMask & MouseButtonMask.Middle) != 0)
-        {
-            Rig.Pan(drag.Relative);
-            DrawScene();
-        }
-        if (input is not InputEventMouseButton { Pressed: true } click || current == null) return;
-        if (click.ButtonIndex == MouseButton.WheelUp) Zoom(1.12f);
-        if (click.ButtonIndex == MouseButton.WheelDown) Zoom(1 / 1.12f);
-        if (click.ButtonIndex == MouseButton.Right)
-        {
-            GetViewport().GuiReleaseFocus();
-            pointer = GetViewport().GetMousePosition();
-            looking = true;
-            Godot.Input.MouseMode = Godot.Input.MouseModeEnum.Captured;
-        }
-        if (click.ButtonIndex != MouseButton.Left || Clean) return;
+        if (current == null) return;
         foreach (var (key, region) in pickRegions)
-            if (region.HasPoint(click.Position)) { Picked?.Invoke(key); return; }
+            if (region.HasPoint(point)) { Picked?.Invoke(key); return; }
         foreach (var u in current.Units)
         {
             var pos = pieces[u.Self.Id].Position + Vector3.Up;
-            if (!camera.IsPositionBehind(pos) && camera.UnprojectPosition(pos).DistanceTo(click.Position) < 23)
+            if (!camera.IsPositionBehind(pos) && camera.UnprojectPosition(pos).DistanceTo(point) < 23)
             { Picked?.Invoke(u.Self.Id); return; }
         }
         if (Editing && selected != null)
         {
             // Intersect the visual terrain, then convert once to the nearest integer lane coordinate.
-            Vector3 origin = camera.ProjectRayOrigin(click.Position);
-            Vector3 ray = camera.ProjectRayNormal(click.Position);
+            Vector3 origin = camera.ProjectRayOrigin(point);
+            Vector3 ray = camera.ProjectRayNormal(point);
             for (float d = 0; d < 1600; d += .25f)
             {
                 var p = origin + ray * d;

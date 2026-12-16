@@ -131,11 +131,18 @@ def verify_files(app, rid):
         for source in (HANDOFF / section).rglob("*.json"):
             compare(source, app / "sdk" / source.relative_to(HANDOFF))
 
+    for source_folder in ("content", "sdk"):
+        for source in (ROOT / source_folder).rglob("*"):
+            if source.is_file() and source.suffix in (".json", ".md"):
+                compare(source, app / "sdk" / source.relative_to(ROOT / source_folder))
+
     versions = set()
     for directory, assembly in ((data, "Parallax.Godot"), (app / "cli", "Parallax.Cli")):
         version, runtime_files = verify_runtime(directory, assembly, rid)
         versions.add(version)
         expected.update(directory / item for item in runtime_files)
+        for source in (ROOT / "content").rglob("*.json"):
+            compare(source, directory / source.relative_to(ROOT))
         for group, pack, profile in (("content", "pf.base", "boundary"), ("examples", "example.latebell", "late-bell")):
             for source in (HANDOFF / "mods" / pack).rglob("*.json"):
                 compare(source, directory / group / source.relative_to(HANDOFF))
@@ -174,6 +181,16 @@ def smoke_linux(app, logs):
     run("cli", sys.executable, "-B", ROOT / "tools/accept-p0.py", "--cli", cli, "--out", acceptance)
     report = json.loads((acceptance / "report.json").read_bytes())
     require(report["passed"] and report["totalStates"] == 415, "CLI acceptance failed")
+    fields = logs / "accept-fields"
+    run("fields", sys.executable, "-B", ROOT / "tools/accept-fields.py", "--cli", cli, "--out", fields)
+    survey = json.loads((fields / "report.json").read_bytes())
+    require(survey["passed"] and survey["firstBadTick"] == 10, "Field recording check failed")
+    for name in ("harbor-grid", "harbor-recipe"):
+        recording = home / name
+        result = json.loads(run(name, cli, "field", "run", "--root", app / "sdk/mods", "--profile",
+                                app / f"sdk/profiles/{name}.json", "--out", recording))
+        replay = json.loads(run(name + "-replay", cli, "field", "replay", recording, "--verify"))
+        require(result["result"] == replay["result"] and replay["verified"], f"Bad shipped field sample: {name}")
     # The oracle suite supplies external inputs. Check shipping defaults and the SDK example too.
     for profile, options in (("boundary", ()), ("late-bell", ("--root", app / "sdk/mods",
                                                               "--profile", app / "sdk/profiles/late-bell.json"))):
@@ -184,7 +201,7 @@ def smoke_linux(app, logs):
         require(trace.read_bytes() == expected.read_bytes(), f"Incorrect shipped scenario: {profile}")
     require(original == {p: digest(app / p) for p in files(app)}, "Installed files changed while running")
     return {"headlessStartup": True, "build": build.group(1), "startupWarnings": startup.count("WARNING:"),
-            "verifiedStates": report["totalStates"], "installedFilesUnchanged": True}
+            "verifiedStates": report["totalStates"], "surveyStates": survey["totalStates"], "installedFilesUnchanged": True}
 
 
 def check(out, stage, logs, report):

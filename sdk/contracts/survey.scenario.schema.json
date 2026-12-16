@@ -1,0 +1,134 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Parallax Front survey-v1 scenario (schemaVersion 2)",
+  "oneOf": [{"$ref": "#/$defs/recipe"}, {"$ref": "#/$defs/grid"}],
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,47}(?![\\s\\S])"},
+    "reference": {"type": "string", "maxLength": 113, "pattern": "^[a-z][a-z0-9]*(\\.[a-z][a-z0-9]*)+:[a-z][a-z0-9_-]{0,47}(?![\\s\\S])"},
+    "seed": {"type": "integer", "minimum": 0, "maximum": 2147483647},
+    "seconds": {"type": "integer", "minimum": 1, "maximum": 3600},
+    "tick": {"type": "integer", "minimum": 0, "maximum": 36000},
+    "coord": {"type": "integer", "minimum": 0, "maximum": 127},
+    "mask": {"type": "array", "minItems": 144, "maxItems": 16384, "items": {"type": "boolean"}},
+    "recipe": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schemaVersion", "scenarioId", "ruleset", "mapPreset", "unitCatalog", "scoreRule", "countPerTeam", "matchSeed", "timeLimitSeconds"],
+      "properties": {
+        "schemaVersion": {"const": 2},
+        "scenarioId": {"$ref": "#/$defs/id"},
+        "ruleset": {"const": "survey-v1"},
+        "mapPreset": {"$ref": "#/$defs/reference"},
+        "unitCatalog": {"type": "array", "minItems": 1, "maxItems": 128, "uniqueItems": true, "items": {"$ref": "#/$defs/reference"}},
+        "scoreRule": {"$ref": "#/$defs/reference"},
+        "countPerTeam": {"type": "integer", "minimum": 1, "maximum": 256},
+        "matchSeed": {"$ref": "#/$defs/seed"},
+        "timeLimitSeconds": {"$ref": "#/$defs/seconds"}
+      }
+    },
+    "grid": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schemaVersion", "scenarioId", "ruleset", "generatorVersion", "generation", "matchSeed", "timeLimitSeconds", "map", "regions", "teams", "unitCatalog", "roster", "slots", "tasks", "scoreRule", "environment", "phaseTimesSeconds"],
+      "properties": {
+        "schemaVersion": {"const": 2},
+        "scenarioId": {"$ref": "#/$defs/id"},
+        "ruleset": {"const": "survey-v1"},
+        "generatorVersion": {"const": "islands-v1"},
+        "generation": {"$ref": "survey.mapPreset.schema.json"},
+        "matchSeed": {"$ref": "#/$defs/seed"},
+        "timeLimitSeconds": {"$ref": "#/$defs/seconds"},
+        "map": {"$ref": "#/$defs/map"},
+        "regions": {"$ref": "#/$defs/regions"},
+        "teams": {"type": "array", "minItems": 2, "maxItems": 8, "items": {"$ref": "#/$defs/team"}},
+        "unitCatalog": {"type": "array", "minItems": 1, "maxItems": 128, "items": {"$ref": "survey.unit.schema.json"}},
+        "roster": {"type": "array", "minItems": 2, "maxItems": 1024, "items": {"$ref": "#/$defs/piece"}},
+        "slots": {"type": "array", "maxItems": 4096, "items": {"$ref": "#/$defs/slot"}},
+        "tasks": {"type": "array", "minItems": 1, "maxItems": 128, "items": {"$ref": "#/$defs/task"}},
+        "scoreRule": {"$ref": "survey.scoreRule.schema.json"},
+        "environment": {
+          "type": "object", "additionalProperties": false, "required": ["hour", "weather"],
+          "properties": {
+            "hour": {"type": "integer", "minimum": 0, "maximum": 23},
+            "weather": {"enum": ["clear", "haze", "rain"]}
+          }
+        },
+        "phaseTimesSeconds": {"const": []}
+      }
+    },
+    "map": {
+      "type": "object", "additionalProperties": false,
+      "required": ["width", "depth", "seaLevel", "heights", "land"],
+      "properties": {
+        "width": {"type": "integer", "minimum": 12, "maximum": 128},
+        "depth": {"type": "integer", "minimum": 12, "maximum": 128},
+        "seaLevel": {"type": "integer", "minimum": -48, "maximum": 48},
+        "heights": {"type": "array", "minItems": 144, "maxItems": 16384, "items": {"type": "integer", "minimum": -64, "maximum": 64}},
+        "land": {"$ref": "#/$defs/mask"}
+      }
+    },
+    "regions": {
+      "type": "object", "additionalProperties": false,
+      "required": ["ground", "air", "airCeiling", "surface", "underwater"],
+      "properties": {
+        "ground": {"$ref": "#/$defs/mask"},
+        "air": {"$ref": "#/$defs/mask"},
+        "airCeiling": {"type": "integer", "minimum": 1, "maximum": 128},
+        "surface": {"type": "boolean"},
+        "underwater": {"type": "boolean"}
+      }
+    },
+    "team": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "name", "color", "placement", "phase"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "name": {"type": "string", "minLength": 1, "maxLength": 48, "not": {"pattern": "[\\u0000-\\u001f\\u007f-\\u009f]"}},
+        "color": {"type": "string", "pattern": "^#[A-Fa-f0-9]{6}(?![\\s\\S])"},
+        "placement": {"enum": ["manual", "localLlm"]},
+        "phase": {"const": "keep"}
+      }
+    },
+    "cell": {
+      "type": "object", "additionalProperties": false, "required": ["x", "y", "z"],
+      "properties": {
+        "x": {"$ref": "#/$defs/coord"},
+        "y": {"type": "integer", "minimum": -64, "maximum": 128},
+        "z": {"$ref": "#/$defs/coord"}
+      }
+    },
+    "piece": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "team", "type", "position", "fixed", "delayTicks"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "team": {"$ref": "#/$defs/id"},
+        "type": {"$ref": "#/$defs/id"},
+        "position": {"$ref": "#/$defs/cell"},
+        "fixed": {"type": "boolean"},
+        "delayTicks": {"$ref": "#/$defs/tick"},
+        "readyTick": {"$ref": "#/$defs/tick", "default": 0}
+      }
+    },
+    "slot": {
+      "type": "object", "additionalProperties": false, "required": ["id", "team", "layer", "position"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "team": {"$ref": "#/$defs/id"},
+        "layer": {"enum": ["ground", "surface", "underwater", "air"]},
+        "position": {"$ref": "#/$defs/cell"}
+      }
+    },
+    "task": {
+      "type": "object", "additionalProperties": false, "required": ["id", "kind", "layer", "x", "z", "opensAt"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "kind": {"enum": ["collect", "bonus"]},
+        "layer": {"enum": ["ground", "surface", "underwater", "air", "any"]},
+        "x": {"$ref": "#/$defs/coord"},
+        "z": {"$ref": "#/$defs/coord"},
+        "opensAt": {"$ref": "#/$defs/tick"}
+      }
+    }
+  }
+}

@@ -13,6 +13,8 @@ internal sealed record ProfileChoice(string Title, string Path, PackResolver Sou
 internal sealed class Library
 {
     private readonly string shipped;
+    public Parallax.Adapters.Fields.FieldLibrary Fields =>
+        new(Path.Combine(shipped, "content"), UserRoot);
     public string UserRoot { get; }
     public string Mods => Path.Combine(UserRoot, "mods");
     public string Profiles => Path.Combine(UserRoot, "profiles");

@@ -1,0 +1,9 @@
+{
+  "preset": "sea",
+  "width": 24,
+  "depth": 18,
+  "landPercent": 0,
+  "relief": 6,
+  "seed": 145,
+  "generatorVersion": "islands-v1"
+}

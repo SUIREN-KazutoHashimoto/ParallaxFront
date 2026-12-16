@@ -45,6 +45,11 @@ def documents():
     for section in ("contracts", "mods", "profiles"):
         for path in (handoff / section).rglob("*.json"):
             files[Path("sdk") / path.relative_to(handoff)] = path
+    for origin in ("content", "sdk"):
+        base = ROOT / origin
+        for source in base.rglob("*"):
+            if source.is_file() and source.suffix in (".json", ".md"):
+                files[Path("sdk") / source.relative_to(base)] = source
     for path in files.values():
         if not path.is_file() or path.is_symlink() or not path.stat().st_size:
             raise ValueError(f"Missing or invalid distribution file: {path.name}")
