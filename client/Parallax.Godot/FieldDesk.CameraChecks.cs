@@ -51,6 +51,13 @@ internal partial class FieldDesk
         CameraInput(Key.G);
         check(!board.Underwater && Mathf.Abs(rig.Height - 1.65f) < .003f, "Skim rises above the sea surface");
         CameraInput(Key.G);
+        var waterline = new Vector3(rig.Position.X, rig.Position.Y - 1.66f, rig.Position.Z);
+        rig.Shot(waterline, waterline + Vector3.Forward, 55);
+        board.FreeCamera();
+        check(board.Underwater && rig.Height >= .449f, "One centimetre underwater uses seabed clearance");
+        rig.Shot(waterline + .02f * Vector3.Up, waterline + Vector3.Forward, 55);
+        board.FreeCamera();
+        check(!board.Underwater && Mathf.Abs(rig.Height - .01f) < .003f, "One centimetre above uses sea clearance");
         for (int i = 0; i < 4; i++) rig.Move(Vector3.Down, .1, false, false);
         board.FreeCamera();
         check(board.Underwater && rig.Height > .449f, "Free dive after releasing surface lock");
@@ -203,6 +210,15 @@ internal partial class FieldDesk
             rig.Mode == CameraMode.Guided && Mathf.Abs(rig.Height - .45f) < .002f, "Guided spectator entry");
         await shot("tour-entry");
         Keypress(Key.Space);
+        foreach (var window in new[] { new Vector2I(1280, 720), new Vector2I(960, 720), new Vector2I(1280, 800) })
+        {
+            GetWindow().Size = window;
+            await shot($"tour-{window.X}x{window.Y}");
+            var extent = GetViewport().GetVisibleRect().Size;
+            check(board.Size.DistanceTo(extent) <= 1 && board.GetGlobalTransformWithCanvas().Origin.Length() <= 1 &&
+                Math.Abs(board.Size.X / board.Size.Y - window.X / (float)window.Y) < .005f &&
+                Mathf.Abs(rig.Height - .45f) < .002f, $"Full viewing area on {window.X}x{window.Y}");
+        }
         AdvanceFlight(3);
         check(tour!.Time == 0 && !board.FlightAudio && !board.AudioActive, "Pause the preview and drop queued audio");
         Keypress(Key.Space);
@@ -219,7 +235,17 @@ internal partial class FieldDesk
         Keypress(Key.V);
         check(rig.Mode == CameraMode.Guided && board.Displayed?.Tick == 54 && strip.Visible,
             "V restarts the preview at ground level");
+        Keypress(Key.F);
         AdvanceFlight(20);
+        check(board.Following && rig.Position.DistanceTo(board.Body("A1").Origin) < 23,
+            "Keep the tracked vehicle while crossing the channel");
+        Keypress(Key.Space);
+        Keypress(Key.F);
+        Keypress(Key.F);
+        check(board.Following && rig.Position.DistanceTo(board.Body("A3").Origin) < 23,
+            "Restart tracking at the boat even when the second half is paused");
+        Keypress(Key.F);
+        Keypress(Key.Space);
         Keypress(Key.F);
         check(board.Following, "Switch to the ship during the final descent");
         AdvanceFlight(6);
@@ -243,6 +269,7 @@ internal partial class FieldDesk
             "Large field places 512 projected models");
         check(board.Rig.Height > 2600, "Overview fits the complete 128 by 128 map");
         await shot("large-overview");
+        board.CheckCameraLimits(Draft, check);
         check(board.CrowdCount is > 400 and < 512 && board.CrowdPins is > 0 and < 32 && board.Named("A1"),
             "Combine distant pins, keeping the current selection legible");
         press(start);
@@ -322,6 +349,45 @@ internal partial class FieldDesk
 
 internal partial class FieldBoard
 {
+    internal void CheckCameraLimits(FieldScenario original, Action<bool, string> check)
+    {
+        var probe = new Camera3D();
+        scene.AddChild(probe);
+        try
+        {
+            var test = new FieldCamera(probe);
+            test.Setup(terrain, true);
+            test.Shot(new(3000, 5000, 3000), Vector3.Zero, 55);
+            var goal = new Vector3(0, -64 * Archipelago.Vertical, 0);
+            test.Shot(test.Position, goal, 55);
+            check(test.Position.DistanceTo(goal) > 5200 && probe.IsPositionInFrustum(goal),
+                "Farthest diagonal stays in range on a 128 by 128 map");
+
+            var flat = new FieldMap(12, 12, -48, [.. Enumerable.Repeat(64, 144)], [.. Enumerable.Repeat(true, 144)]);
+            var plateau = new Archipelago(original with { Map = flat });
+            test.Setup(plateau, true);
+            foreach (int x in new[] { 0, 11 })
+            foreach (int z in new[] { 0, 11 })
+                check(probe.IsPositionInFrustum(plateau.At(new(x, 64, z))),
+                    $"Plateau corner {x},{z} fits when land lies far above the water");
+
+            var cliff = new Archipelago(original with
+            {
+                Map = flat with { Heights = flat.Heights.SetItem(0, -64), Land = flat.Land.SetItem(0, false) }
+            });
+            test.Setup(cliff, true);
+            float ground = cliff.Height(7, 0, out var slope);
+            var foot = new Vector3(7, ground + .45f, 0);
+            test.Shot(foot, foot + Vector3.Right, 55);
+            check(slope.Length() > 6 && probe.Near < .45f / Mathf.Sqrt(1 + slope.LengthSquared()) &&
+                Mathf.Abs(test.Height - .45f) < .003f, "Near plane clears steep edited relief at 45 cm");
+        }
+        finally
+        {
+            probe.Free();
+        }
+    }
+
     internal int CrowdCount => grouped.Count;
     internal int CrowdPins => groups;
     internal bool Named(string id) => tags.ContainsKey(id);

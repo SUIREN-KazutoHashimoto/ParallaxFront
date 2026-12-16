@@ -187,8 +187,8 @@ internal partial class FieldBoard : SpectatorViewport
         if (Following && selected != null && actors.TryGetValue(selected, out var actor) && actor.Model.Visible)
             Rig.Track(actor.Model.Position);
         terrain.UpdateDisplay(camera.Position, elapsed, Quality == Detail.Light);
-        bool under = camera.Position.Y < terrain.Sea - .02f;
-        if (Underwater != under) camera.Environment = under ? underwater : null;
+        var medium = camera.Position.Y < terrain.Sea ? underwater : null;
+        if (camera.Environment != medium) camera.Environment = medium;
         NightLighting();
     }
 
@@ -223,7 +223,8 @@ internal partial class FieldBoard : SpectatorViewport
         if (map == null) return null;
         var eye = camera.ProjectRayOrigin(point);
         var ray = camera.ProjectRayNormal(point);
-        float Above(Vector3 p) => p.Y - Mathf.Max(terrain.Height(p.X, p.Z), Underwater ? float.MinValue : terrain.Sea);
+        bool aboveWater = eye.Y > terrain.Sea;
+        float Above(Vector3 p) => p.Y - Mathf.Max(terrain.Height(p.X, p.Z), aboveWater ? terrain.Sea : float.MinValue);
         // Skip empty sky above the map, then refine the first crossing in world space.
         float start = ray.Y < -.001f ? Math.Max(0, (eye.Y - 95) / -ray.Y) : 0;
         for (float d = start; d < camera.Far; d += 2)

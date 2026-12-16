@@ -136,6 +136,14 @@ internal partial class FieldDesk : Control
         strip.Text = $"{heading.Text}     {score.Text}      {time}       {cameraStatus.Text}        WASD 移動   Q / E 上下   G 地表   M 音   H 表示   Tab 戻る";
     }
 
+    internal void FitScreen(Rect2 bounds)
+    {
+        if (!expanded || board.GetParent() != this) return;
+        board.Position = bounds.Position;
+        board.Size = bounds.Size;
+        strip.Position = new Vector2(24, bounds.End.Y - 65);
+    }
+
     private void Expand(bool value, bool clean = false)
     {
         GetViewport().GuiReleaseFocus();
@@ -144,8 +152,12 @@ internal partial class FieldDesk : Control
         panels.Visible = !value;
         strip.Visible = value && !clean;
         board.Clean = value && clean;
-        board.Position = value ? Vector2.Zero : new(24, 96);
-        board.Size = value ? new(1440, 900) : new(1016, 545);
+        if (value) FitScreen(SpectatorRect(GetViewport()));
+        else
+        {
+            board.Position = new(24, 96);
+            board.Size = new(1016, 545);
+        }
         board.QueueRedraw();
         CameraInfo();
     }

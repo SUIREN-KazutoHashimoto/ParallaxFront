@@ -17,9 +17,11 @@ if [[ "$mode" == "--field-stills" ]]; then
   exit
 fi
 test -s "$out/flight-0719.png"
+# Preserve the sRGB transfer of the Godot frame. Label the HD luma matrix explicitly.
 ffmpeg -nostdin -n -loglevel warning -framerate 30 -i "$out/flight-%04d.png" \
-  -f s16le -ar 48000 -ac 2 -i "$out/stereo.pcm" \
-  -vf 'crop=trunc(iw/2)*2:trunc(ih/2)*2' -c:v libx264 -crf 16 -pix_fmt yuv420p \
+  -f s16le -ar 48000 -ac 2 -channel_layout stereo -i "$out/stereo.pcm" \
+  -vf 'scale=out_color_matrix=bt709:in_range=full:out_range=limited,format=yuv420p' \
+  -colorspace bt709 -color_primaries bt709 -color_trc iec61966-2-1 -c:v libx264 -crf 16 -pix_fmt yuv420p \
   -c:a aac -b:a 160k -af 'volume=9dB,afade=t=in:st=0:d=0.15,afade=t=out:st=23.6:d=0.4' \
   -movflags +faststart "$out/ParallaxFront-flight.mp4"
 python3 tools/check-flight.py "$out" --out "$out/verification.json"

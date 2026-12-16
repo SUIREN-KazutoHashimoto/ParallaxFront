@@ -24,7 +24,7 @@ internal sealed class FieldCamera(Camera3D lens)
     internal bool Gliding => path != null;
     private bool flight;
     public CameraMode Mode { get; private set; }
-    public float Height => eye.Y - (islands != null && eye.Y < islands.Sea - .02f
+    public float Height => eye.Y - (islands != null && eye.Y < islands.Sea
         ? height(eye.X, eye.Z) : SurfaceAtEye);
     private float SurfaceAtEye => Math.Max(height(eye.X, eye.Z), islands?.Sea ?? float.MinValue);
     internal Vector3 Position => eye;
@@ -57,7 +57,8 @@ internal sealed class FieldCamera(Camera3D lens)
     private void Configure()
     {
         lens.Near = .085f;
-        lens.Far = 5200;
+        // The opposite corner of the largest chart must be visible from the flight limit.
+        lens.Far = islands == null ? 5200 : 5600;
         lens.Projection = Camera3D.ProjectionType.Perspective;
         lens.KeepAspect = Camera3D.KeepAspectEnum.Height;
     }
@@ -85,10 +86,23 @@ internal sealed class FieldCamera(Camera3D lens)
         }
         else
         {
-            float altitude = Mathf.Max(islands.Width / 1.58f, islands.Depth) * 1.30f + 45;
-            var center = new Vector3((islands.Width - Archipelago.Spacing) / 2, islands.Sea,
+            // Fit the near two corners of the public terrain envelope, accounting for pitch,
+            // edited relief and the current viewport. No actor data enters this calculation.
+            const float tilt = .35f;
+            const float norm2 = 1 + tilt * tilt;
+            var size = lens.GetViewport().GetVisibleRect().Size;
+            float aspect = Mathf.Max(1, size.X) / Mathf.Max(1, size.Y);
+            float halfDepth = islands.Depth * .5f;
+            float extent = 1.06f * Mathf.Max(halfDepth, islands.Width * .5f * Mathf.Sqrt(norm2) / aspect);
+            float rise = (extent / Mathf.Tan(Mathf.DegToRad(lens.Fov * .5f)) + tilt * halfDepth) / norm2;
+            float available = Mathf.Min(ceiling - islands.Top, (halfDepth + 680) / tilt);
+            float normal = Mathf.Max(islands.Width / 1.58f, islands.Depth) * 1.30f + 45;
+            float altitude = Mathf.Min(available, Mathf.Max(rise, normal));
+            if (rise > available)
+                lens.Fov = Mathf.Min(130, 2 * Mathf.RadToDeg(Mathf.Atan2(extent, altitude * norm2 - tilt * halfDepth)));
+            var center = new Vector3((islands.Width - Archipelago.Spacing) / 2, islands.Top,
                 (islands.Depth - Archipelago.Spacing) / 2);
-            eye = center + new Vector3(0, altitude, altitude * .35f);
+            eye = center + new Vector3(0, altitude, altitude * tilt);
             LookToward(center);
         }
         Apply();
@@ -353,9 +367,18 @@ internal sealed class FieldCamera(Camera3D lens)
             eye.Z = Mathf.Clamp(eye.Z, -420, islands.Depth + 690);
         }
         if (Mode == CameraMode.Surface) eye.Y = SurfaceAtEye + clearance;
-        eye.Y = Mathf.Clamp(eye.Y, height(eye.X, eye.Z) + .45f, ceiling);
-        // Retain depth precision above the archipelago without clipping the ground on descent.
-        lens.Near = islands == null ? .085f : Mathf.Clamp(Height * .012f, .075f, 4);
+        Vector2 slope = default;
+        float ground = islands == null ? height(eye.X, eye.Z) : islands.Height(eye.X, eye.Z, out slope);
+        eye.Y = Mathf.Clamp(eye.Y, ground + .45f, ceiling);
+        // The near plane must fit the perpendicular clearance on a steep, hand-painted slope.
+        // At the waterline the visible surface can be much closer than the seabed.
+        if (islands != null)
+        {
+            float room = (eye.Y - ground) / Mathf.Sqrt(1 + slope.LengthSquared());
+            if (ground < islands.Sea) room = Mathf.Min(room, Mathf.Abs(eye.Y - islands.Sea));
+            float near = Mathf.Clamp(Height * .012f, .075f, 4);
+            lens.Near = Mathf.Max(.004f, Mathf.Min(near, .44f * room));
+        }
         // Set the basis directly. Adding a one-metre direction to a distant position loses angular precision.
         lens.Transform = new Transform3D(Basis.LookingAt(Direction, Vector3.Up), eye);
     }

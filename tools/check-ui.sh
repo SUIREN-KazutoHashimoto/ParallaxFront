@@ -16,7 +16,7 @@ root = Path(sys.argv[1])
 def trace(file):
     return [json.loads(row) for row in file.read_text(encoding='utf8').splitlines()]
 expected = trace(Path("handoff/fixtures/p0/boundary.ndjson"))
-for file in ("boundary.ndjson", "boundary-4x.ndjson"):
+for file in ("boundary.ndjson", "boundary-4x.ndjson", "boundary-restored.ndjson"):
     if trace(root / file) != expected:
         sys.exit(f"{file}: standard trace mismatch")
 if (root / "boundary-t70-b1.json").read_bytes() != (root / "replay-t70-b1.json").read_bytes():
@@ -24,5 +24,5 @@ if (root / "boundary-t70-b1.json").read_bytes() != (root / "replay-t70-b1.json")
 report = json.loads((root / "ui.json").read_text(encoding="utf8"))
 if not report["passed"]:
     sys.exit("UI check failed")
-print("Rendered checks OK:", len(report["checks"]), "Standard and 4x traces match. B1 replay matches.")
+print("Rendered checks OK:", len(report["checks"]), "Standard, 4x and post-MOD traces match. B1 replay matches.")
 PY

@@ -1,7 +1,7 @@
 shader_type spatial;
 render_mode cull_disabled, diffuse_lambert_wrap, specular_disabled;
 
-uniform sampler2D pattern : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
+uniform sampler2D pattern : filter_linear_mipmap_anisotropic, repeat_disable;
 uniform float display_time;
 varying vec3 wood_space;
 
@@ -21,18 +21,20 @@ void fragment() {
     // their billboards fill the screen. The fade never affects the simulated terrain.
     if (dist < 1.25) discard;
     if (!branch) {
-        float threshold = mix(.49, .38, smoothstep(15., 80., dist));
+        float threshold = mix(.51, .35, smoothstep(6., 76., dist));
         if (shape.a < threshold || shape.a < (1. - smoothstep(1.33, 2.7, dist)) * 1.05) discard;
     }
     float bark = sin(wood_space.y * 4. + 83. * wood_space.x + 49. * wood_space.z
         + 2.4 * sin(wood_space.y * 2.4 + 17. * wood_space.z));
-    float shade = branch ? .83 + .135 * bark : .77 + .41 * shape.r;
-    vec3 leaf = COLOR.rgb * shade;
-    if (!branch) leaf *= vec3(.97, .91, .94);
-    float light = max(.0, dot(NORMAL, VIEW));
+    float foliage = branch ? 0. : smoothstep(.23,.84,shape.g);
+    vec3 wood = branch ? COLOR.rgb * (.78 + .19 * bark) : vec3(.29,.224,.152) * (.53 + .53 * shape.r);
+    vec3 pigment = vec3(.82 + .32 * shape.b, .89, 1.02 - .2 * shape.b);
+    vec3 leaf = COLOR.rgb * (.41 + .88 * shape.r) * pigment;
+    // Upper needles and glossy leaf rims catch more skylight than the interior of the tree.
+    float light = abs(dot(NORMAL, VIEW));
     float edge = (1. - light) * (1. - light);
-    ALBEDO = leaf * (branch ? 1. : 1. + .18 * edge);
+    ALBEDO = mix(wood, leaf * (1. + .13 * edge), foliage);
     ROUGHNESS = .96;
     SPECULAR = .0;
-    EMISSION = leaf * (branch ? .025 : .075 + .073 * edge);
+    EMISSION = mix(wood * .018, leaf * (.057 + .074 * edge), foliage);
 }

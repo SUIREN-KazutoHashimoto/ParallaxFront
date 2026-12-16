@@ -41,7 +41,7 @@ internal static partial class VehicleModels
         PlaneMesh? patch = layer switch
         {
             "ground" => new() { Size = new(6, 3.6f), SubdivideWidth = 11, SubdivideDepth = 7 },
-            "surface" => new() { Size = new(22, 12), SubdivideWidth = 42, SubdivideDepth = 25 },
+            "surface" => new() { Size = new(26, 14), SubdivideWidth = 50, SubdivideDepth = 27 },
             _ => null
         };
         return new(body.Mesh(), windows.Mesh(), moving.Mesh(), DistantHull(layer, team), paint, Coating(glass: true),
@@ -127,11 +127,12 @@ internal static partial class VehicleModels
         {
             effect.SetShaderParameter("grain", terrain.Grain);
             effect.SetShaderParameter("night", terrain.Night);
+            effect.SetShaderParameter("stripe", team);
         }
         root.AddChild(new MeshInstance3D
         {
             Name = water ? "Waterline" : "Contact", Mesh = kit.Patch, MaterialOverride = effect,
-            Position = water ? new Vector3(-6.3f, .018f, 0) : Vector3.Zero,
+            Position = water ? new Vector3(-4.5f, .018f, 0) : Vector3.Zero,
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
             VisibilityRangeEnd = water ? 168 : 76, ExtraCullMargin = .5f
         });

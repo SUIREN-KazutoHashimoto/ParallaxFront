@@ -82,6 +82,7 @@ internal abstract partial class SpectatorViewport : Control
         {
             viewport.Size = (Vector2I)Size;
             texture.Size = Size;
+            if (Rig.Mode == CameraMode.Overview) Rig.Overview();
             DrawScene();
         };
     }
@@ -154,7 +155,7 @@ internal abstract partial class SpectatorViewport : Control
             EndLook();
         if (looking && input is InputEventMouseMotion motion)
         {
-            Rig.Look(motion.Relative);
+            Rig.Look(motion.ScreenRelative);
             DrawScene();
             GetViewport().SetInputAsHandled();
         }

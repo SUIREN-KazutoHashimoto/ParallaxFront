@@ -255,8 +255,8 @@ def main():
     parser.add_argument("--stage", default="P0")
     parser.add_argument("--evidence", type=Path, help="New evidence directory. Defaults to OUT/logs/check")
     args = parser.parse_args()
-    if not args.out.is_dir() or not re.fullmatch(r"P[0-9]+", args.stage):
-        parser.error("Expected an existing package directory and a stage such as P0.")
+    if not args.out.is_dir() or not re.fullmatch(r"P[0-9]+(?:-r[1-9][0-9]*)?", args.stage):
+        parser.error("Expected an existing package directory and a stage such as P0 or P4-r2.")
     logs = (args.evidence or args.out / "logs/check").absolute()
     try:
         logs.mkdir(parents=True, exist_ok=False)

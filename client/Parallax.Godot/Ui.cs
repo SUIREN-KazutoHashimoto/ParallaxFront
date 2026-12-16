@@ -4,6 +4,13 @@ namespace Parallax.Client;
 
 internal static class Ui
 {
+    // Menus use a 1440 x 900 safe area. The spectator view can extend to every edge.
+    internal static Rect2 SpectatorRect(Viewport screen)
+    {
+        var size = screen.GetVisibleRect().Size;
+        return new Rect2(((new Vector2(1440, 900) - size) * .5f).Ceil(), size);
+    }
+
     internal static readonly Color Ink = new("111511");
     internal static readonly Color Surface = new("1c231f");
     internal static readonly Color Tile = new("2b332f");

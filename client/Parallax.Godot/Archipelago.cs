@@ -10,6 +10,7 @@ internal sealed class Archipelago(FieldScenario s)
     public bool Night => s.Environment.Hour is < 6 or >= 19;
     public bool Raining => s.Environment.Weather == "rain";
     public float Sea => s.Map.SeaLevel * Vertical;
+    public float Top { get; } = Math.Max(s.Map.SeaLevel, s.Map.Heights.Max()) * Vertical;
     public float Width => s.Map.Width * Spacing;
     public float Depth => s.Map.Depth * Spacing;
     public Vector3 At(Cell cell) => new(cell.X * Spacing, cell.Y * Vertical, cell.Z * Spacing);
@@ -34,7 +35,7 @@ internal sealed class Archipelago(FieldScenario s)
         if (sun.ShadowEnabled != (!light && !Raining)) sun.ShadowEnabled = !light && !Raining;
         if (rainSheet != null)
         {
-            rainSheet.Visible = eye.Y >= Sea - .02f;
+            rainSheet.Visible = eye.Y >= Sea;
             rainSheet.Position = eye;
         }
     }
@@ -59,7 +60,7 @@ internal sealed class Archipelago(FieldScenario s)
         relief.Build(parent, ground, water, Sea);
         if (Raining) AddRain(parent);
         CoastSettlements.Build(parent, this, s, ground);
-        Forest.PlantField(parent, this, s);
+        Forest.PlantField(parent, this, s, ground);
         if (s.Map.Land.Contains(true))
             herbs = new GroundCover(parent, Height, (x, z, y) => y > Sea + .68f && x >= 0 && z >= 0 &&
                 x < Width && z < Depth && !CoastSettlements.Cleared(this, x, z), s.Generation.Seed);
@@ -157,7 +158,8 @@ internal sealed class Archipelago(FieldScenario s)
             LightColor = direct,
             LightEnergy = (.23f + .51f * light) * (1 - .69f * cloud),
             ShadowEnabled = !rain,
-            DirectionalShadowMaxDistance = 220,
+            DirectionalShadowMaxDistance = 255,
+            DirectionalShadowFadeStart = .65f,
             DirectionalShadowMode = DirectionalLight3D.ShadowMode.Parallel2Splits,
             DirectionalShadowSplit1 = .21f,
             DirectionalShadowBlendSplits = true,

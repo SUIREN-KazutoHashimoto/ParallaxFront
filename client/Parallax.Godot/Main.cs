@@ -53,10 +53,20 @@ public partial class Main : Node
         Refresh();
     }
 
+    private void FitScreen()
+    {
+        var bounds = SpectatorRect(GetViewport());
+        GetNode<CanvasLayer>("Hud").Offset = -bounds.Position;
+        if (expanded) FitStage(bounds);
+        fieldDesk?.FitScreen(bounds);
+    }
+
     public override void _Ready()
     {
         Engine.MaxFps = 60;
         GetWindow().MinSize = new(960, 600);
+        GetWindow().SizeChanged += FitScreen;
+        FitScreen();
         root = Add(GetNode<CanvasLayer>("Hud"), new Control(), 0, 0, 1440, 900);
         Rect(root, 0, 0, 1440, 900, Ink);
         string? evidence = null;

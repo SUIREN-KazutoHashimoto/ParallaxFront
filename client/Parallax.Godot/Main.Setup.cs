@@ -101,6 +101,13 @@ public partial class Main
             compactStatus.Text = $"{phase.Text}   /   T{Active.Tick:000}     A {frame.Scores.A}   –   {frame.Scores.B} B       {cameraReadout.Text}";
     }
 
+    private void FitStage(Rect2 bounds)
+    {
+        stage.Position = bounds.Position;
+        stage.Size = board.Size = bounds.Size;
+        compactBar.Position = new Vector2((bounds.Size.X - compactBar.Size.X) * .5f, bounds.Size.Y - 68);
+    }
+
     private void Expand(bool on, bool clean = false)
     {
         GetViewport().GuiReleaseFocus();
@@ -109,10 +116,17 @@ public partial class Main
         board.Clean = clean;
         boardHud.Visible = !on;
         compactBar.Visible = on && !clean;
-        stage.Position = on ? Vector2.Zero : new Vector2(24, 100);
-        stage.Size = board.Size = on ? new Vector2(1440, 900) : new Vector2(1040, 598);
-        if (on) stage.MoveToFront();
-        else root.MoveChild(stage, stageIndex);
+        if (on)
+        {
+            FitStage(SpectatorRect(GetViewport()));
+            stage.MoveToFront();
+        }
+        else
+        {
+            stage.Position = new(24, 100);
+            stage.Size = board.Size = new(1040, 598);
+            root.MoveChild(stage, stageIndex);
+        }
         if (showingResults) results.MoveToFront();
         board.QueueRedraw();
         RefreshCamera();

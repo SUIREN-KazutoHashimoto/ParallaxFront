@@ -109,8 +109,8 @@ internal partial class FieldDesk
             case Key.Tab:
             case Key.H: strip.Visible = !strip.Visible; break;
             case Key.Home: board.Overview(); break;
-            case Key.R: board.Visit(false); break;
-            case Key.F: if (board.Following) board.FreeCamera(); else board.Visit(true); break;
+            case Key.R: board.VisitSample(false); break;
+            case Key.F: if (board.Following) board.FreeCamera(); else board.VisitSample(true); break;
             case Key.V: StartFlight(); break;
             case Key.Space:
                 if (tour!.Time >= FlightLength) { StartFlight(); return; }
@@ -195,10 +195,19 @@ internal partial class FieldBoard
     internal bool FlightAudio { get; set; }
     internal void StopFlightSound() { FlightAudio = false; Audio.Stop(); }
     internal Transform3D Body(string id) => actors[id].Model.Transform;
+    private static string SampleSubject(long tick) => tick < 115 ? "A1" : "A3";
+
+    internal void VisitSample(bool follow)
+    {
+        if (view == null) return;
+        // A paused tour can have a previous subject pinned even after the route reached the water.
+        selected = SampleSubject(view.Tick);
+        Visit(follow);
+    }
 
     internal void DisplaySample(SurveyView sample, float fraction)
     {
-        string focus = Following && selected != null ? selected : sample.Tick < 115 ? "A1" : "A3";
+        string focus = Following && selected != null ? selected : SampleSubject(sample.Tick);
         Present(sample, focus, 1);
         rate = 0;
         elapsed = (sample.Tick + fraction) / (double)FieldScenario.TickHz;

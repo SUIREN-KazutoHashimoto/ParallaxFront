@@ -86,6 +86,9 @@ def encoded(movie):
     require(video["codec_name"] == "h264" and video["pix_fmt"] == "yuv420p" and
             (video["width"], video["height"]) == SIZE and video["avg_frame_rate"] == f"{FPS}/1" and
             int(video["nb_read_frames"]) == FRAMES, "Incorrect H.264 output")
+    require(video.get("color_space") == video.get("color_primaries") == "bt709"
+            and video.get("color_range") == "tv" and video.get("color_transfer") == "iec61966-2-1",
+            "Missing BT.709 matrix, range or sRGB transfer metadata")
     require(audio["codec_name"] == "aac" and int(audio["sample_rate"]) == SAMPLES and
             audio["channels"] == 2, "Incorrect AAC output")
     require(all(abs(float(stream["duration"]) - DURATION) < .001 for stream in streams), "Length mismatch")
@@ -94,7 +97,8 @@ def encoded(movie):
                                    "-map", "0:v", "-f", "null", "-", "-map", "0:a", "-f", "s16le", "-"])
     expected = SAMPLES * DURATION * 4
     require(expected <= len(pcm) < expected + 4096, "Incomplete decoded audio")
-    return dict(video="H.264", fps=FPS, frames=FRAMES, durationSeconds=DURATION, audio="AAC",
+    return dict(video="H.264", colorSpace=video["color_space"], transfer=video["color_transfer"],
+                fps=FPS, frames=FRAMES, durationSeconds=DURATION, audio="AAC",
                 stereo=sound(pcm[:expected]), sha256=hashlib.sha256(movie.read_bytes()).hexdigest())
 
 

@@ -20,11 +20,18 @@ internal sealed class TerrainFinish
         if (!sea) simple.SetShaderParameter("road", road);
     }
 
-    public void SetLanes(Texture2D lanes, float spacing)
+    public void SetShade(ImageTexture shade)
+    {
+        full.SetShaderParameter("groves", shade);
+        simple.SetShaderParameter("groves", shade);
+    }
+
+    public void SetSettlement(Texture2D lanes, Texture2D yards, float spacing)
     {
         foreach (var finish in new[] { full, simple })
         {
             finish.SetShaderParameter("lanes", lanes);
+            finish.SetShaderParameter("yards", yards);
             finish.SetShaderParameter("lane_spacing", spacing);
         }
     }

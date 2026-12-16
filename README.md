@@ -3,6 +3,7 @@
 同じ場所にいる駒でも、届いた情報によって行動が変わる様子を観戦するシミュレーターです。3D の地表を歩くように移動し、上空へ飛び上がり、各陣営の判断を記録から見直せます。
 
 - [配布版の起動と操作](distribution/README_JA.md)
+- [要件 T01〜T13 と各試験の対応](docs/acceptance.md)
 - [P4 の自由カメラ、画質別の実測、配布確認](docs/P4-validation.md)
 - [開発仕様と試験データ](handoff/00_START_HERE.md)
 - [記録の分岐・比較、連続実行と計測結果](docs/P4-analysis.md)
@@ -54,11 +55,11 @@ tools/field-flight.sh artifacts/first-islands
 [公式の .NET 用エクスポートテンプレート](https://godotengine.org/download/archive/4.8-stable/) をエディターと同じ版で用意します。Linux x64 から両プラットフォーム用の自己完結版を作成し、展開して確認できます。
 
 ```bash
-python3 tools/package.py --stage P4 --out artifacts/dist
-python3 tools/check-package.py --stage P4 --out artifacts/dist
+python3 tools/package.py --stage P4-r2 --out artifacts/dist
+python3 tools/check-package.py --stage P4-r2 --out artifacts/dist
 ```
 
-Windows 版では PE 形式、アーキテクチャ、依存物、同梱データ、ZIP の整合性を検査します。Linux 版ではシステムの .NET SDK に依存せずにゲームを起動し、配布 CLI で受入試験を実行します。Windows 上での画面確認はこのスクリプトに含まれません。
+Windows 版では PE 形式、アーキテクチャ、依存物、同梱データ、ZIP の整合性を検査します。Linux 版ではシステムの .NET SDK に依存せずにゲームを起動し、配布 CLI で受入試験を実行します。Windows 上での画面確認はこのスクリプトに含まれません。Wine での配布物間の検証、地形条件を変えた試合と画質別の計測は、[観戦版の検証記録](docs/P4-validation.md) に手順があります。
 
 ## コードの配置
 

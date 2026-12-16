@@ -43,6 +43,9 @@ internal static partial class CoastSettlements
         var builder = new Builder(terrain, rng);
         Dictionary<Vector2I, Lot> plots = [];
         List<Landing> beaches = [];
+        // R is the crop variety. GB store the half-width and half-depth of a foundation in 1/32 m.
+        var yards = new byte[map.Width * map.Depth * 3];
+        int YardIndex(Vector2I key) => 3 * (key.Y * map.Width + key.X);
         int Alt(Vector2I p) => map.Heights[p.Y * map.Width + p.X] - map.SeaLevel;
         bool Dry(Vector2I p) => p.X >= 0 && p.X < map.Width && p.Y >= 0 && p.Y < map.Depth
             && map.Land[p.Y * map.Width + p.X];
@@ -114,7 +117,10 @@ internal static partial class CoastSettlements
             {
                 if (!area.Lots.Add(lot.Key)) return;
                 bool far = step == South ? lot.Key.Y == best.Start.Y : lot.Key.X == best.Start.X;
-                builder.Cottage(Center(lot.Key) + Y * lot.Floor, far ? -forward : forward, rng.Next(4));
+                var extent = builder.Cottage(Center(lot.Key) + Y * lot.Floor, far ? -forward : forward, rng.Next(4));
+                int k = YardIndex(lot.Key);
+                yards[k + 1] = (byte)Mathf.RoundToInt(extent.X * 32);
+                yards[k + 2] = (byte)Mathf.RoundToInt(extent.Y * 32);
             }
             House(hub);
             for (int n = 0; n < best.Count; n++)
@@ -128,7 +134,7 @@ internal static partial class CoastSettlements
                 }
                 if (lot.Key == hub.Key || area.Lots.Contains(lot.Key)) continue;
                 if (rng.Next(3) == 0) House(lot);
-                else if (area.Lots.Add(lot.Key)) builder.Garden(Center(lot.Key));
+                else if (area.Lots.Add(lot.Key)) yards[YardIndex(lot.Key)] = builder.Garden(Center(lot.Key));
             }
         }
 
@@ -151,7 +157,8 @@ internal static partial class CoastSettlements
             connections[4 * (end.Y * map.Width + end.X) + 2 + axis] = 255;
         }
         using var lanes = Image.CreateFromData(map.Width, map.Depth, false, Image.Format.Rgba8, connections);
-        ground.SetLanes(ImageTexture.CreateFromImage(lanes), Step);
+        using var lots = Image.CreateFromData(map.Width, map.Depth, false, Image.Format.Rgb8, yards);
+        ground.SetSettlement(ImageTexture.CreateFromImage(lanes), ImageTexture.CreateFromImage(lots), Step);
         builder.Mount(parent);
     }
 }

@@ -177,8 +177,18 @@ public partial class Main
             Press(single);
             Require(frame.Tick == 81 && frame.Units[1].Known.X == 80, "Late Bell receives at tick 81");
             Press(recordsButton);
+            Press(standard);
+            Require(Active.Scenario.Id == "boundary" && Active.Content.Palette.TeamA == "#007C91" &&
+                Active.Content.Lock.Packs.Length == 1, "Standard content restored after completing Late Bell");
+            Press(startButton);
+            Elapse(9);
+            Require(results.Visible && Active.Result == new Outcome(90, "score", "B", new(0, 1)) && writer == null,
+                "Disabling Late Bell restores standard result and duration");
+            OutputFiles.Trace(Path.Combine(evidence, "boundary-restored.ndjson"), Active);
+            await Capture("boundary-restored");
+            Prepare();
             ShowRecords();
-            Require(library.Records().Count() == 4, "Recording browser");
+            Require(library.Records().Count() == 5, "Recording browser");
             await Capture("recordings");
             CloseOverlay();
             OutputFiles.WriteNew(Path.Combine(evidence, "ui.json"), JsonData.Write(new

@@ -5,10 +5,11 @@ namespace Parallax.Client;
 
 internal static partial class Forest
 {
-    public static void PlantField(Node3D parent, Archipelago world, FieldScenario scenario)
+    public static void PlantField(Node3D parent, Archipelago world, FieldScenario scenario, TerrainFinish ground)
     {
         var map = scenario.Map;
         if (!map.Land.Contains(true)) return;
+        var shade = new CanopyShade((int)world.Width, (int)world.Depth);
         var root = new Node3D { Name = "Grove" };
         parent.AddChild(root);
         var rng = new Random(scenario.Generation.Seed ^ 0x564547);
@@ -126,6 +127,10 @@ internal static partial class Forest
                     blades.Add(Instance(new(tx, y - .041f, tz), new(spread, Pick(.56f, 1.23f), spread), tint, slope));
                 }
             }
+            shade.Stamp(pines, 4.3f, .40f);
+            shade.Stamp(beeches, 5.2f, .46f);
+            shade.Stamp(stones, 1.67f, .56f);
+            shade.Stamp(shrubs, 1.89f, .44f);
             Draw(pines, pine, 170, distantPine);
             Draw(beeches, beech, 170, distantBeech);
             Draw(shrubs, shrub, 219);
@@ -146,6 +151,41 @@ internal static partial class Forest
                 Multimesh = tufts, VisibilityRangeEnd = 109, VisibilityRangeEndMargin = 4,
                 CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
             });
+        }
+        ground.SetShade(shade.Texture());
+    }
+
+    // An immobile, one-texel-per-metre sky occlusion mask. It survives beyond the
+    // shadow cascades. Never include participants or change the simulation grid.
+    private sealed class CanopyShade(int width, int depth)
+    {
+        private readonly byte[] mask = new byte[width * depth];
+
+        public void Stamp(List<Plant> plants, float radius, float weight)
+        {
+            foreach (var p in plants)
+            {
+                var center = p.Transform.Origin;
+                float x = center.X + Archipelago.Spacing * .5f - .5f;
+                float z = center.Z + Archipelago.Spacing * .5f - .5f;
+                float r = Math.Max(1.15f, radius * p.Transform.Basis.X.Length());
+                int endX = Math.Min(width - 1, (int)(x + r)), endZ = Math.Min(depth - 1, (int)(z + r));
+                for (int j = Math.Max(0, (int)(z - r)); j <= endZ; j++)
+                for (int i = Math.Max(0, (int)(x - r)); i <= endX; i++)
+                {
+                    float u = 1 - ((i - x) * (i - x) + (j - z) * (j - z)) / (r * r);
+                    if (u <= 0) continue;
+                    int k = j * width + i;
+                    mask[k] += (byte)((255 - mask[k]) * weight * u * u);
+                }
+            }
+        }
+
+        public ImageTexture Texture()
+        {
+            using var image = Image.CreateFromData(width, depth, false, Image.Format.R8, mask);
+            image.GenerateMipmaps();
+            return ImageTexture.CreateFromImage(image);
         }
     }
 

@@ -4,9 +4,9 @@ namespace Parallax.Client;
 
 internal static partial class CoastSettlements
 {
-    private enum Finish { Matte, Siding, Tile, Glass, Masonry, Steel, Crop, Render = 9, LitGlass, Lantern, Solar }
+    private enum Finish { Matte, Siding, Tile, Glass, Masonry, Steel, Render = 9, LitGlass, Lantern, Solar }
 
-    private sealed class Batch(bool structures = false)
+    private sealed class Batch
     {
         private readonly List<Vector3> points = [], normals = [];
         private readonly List<int> triangles = [];
@@ -19,7 +19,7 @@ internal static partial class CoastSettlements
             var normal = (c - a).Cross(b - a).Normalized();
             bool flip = normal.Dot(outside) < 0;
             if (flip) normal = -normal;
-            color.A = (int)finish / (structures ? 16f : 8f);
+            color.A = (int)finish / 16f;
             // Windows use metres from pane centre. Weathering on masonry follows the local floor.
             var reference = finish is Finish.Glass or Finish.LitGlass ? (a + c) * .5f : Y * Floor;
             int k = points.Count;
@@ -28,7 +28,7 @@ internal static partial class CoastSettlements
                 points.Add(p);
                 normals.Add(normal);
                 colors.Add(color);
-                if (structures) coords.Add(new(p.X + p.Z - reference.X - reference.Z, p.Y - reference.Y));
+                coords.Add(new(p.X + p.Z - reference.X - reference.Z, p.Y - reference.Y));
             }
             Add(a); Add(b); Add(c);
             triangles.Add(k); triangles.Add(k + (flip ? 2 : 1)); triangles.Add(k + (flip ? 1 : 2));
@@ -50,7 +50,7 @@ internal static partial class CoastSettlements
             Side(v, w, u); Side(v, w, -u);
         }
 
-        public void Mount(Node3D parent, string name, Material material, bool shadows)
+        public void Mount(Node3D parent, string name, Material material)
         {
             if (points.Count == 0) return;
             using var arrays = new Godot.Collections.Array();
@@ -59,15 +59,14 @@ internal static partial class CoastSettlements
             arrays[(int)Mesh.ArrayType.Normal] = normals.ToArray();
             arrays[(int)Mesh.ArrayType.Index] = triangles.ToArray();
             arrays[(int)Mesh.ArrayType.Color] = colors.ToArray();
-            if (structures) arrays[(int)Mesh.ArrayType.TexUV] = coords.ToArray();
+            arrays[(int)Mesh.ArrayType.TexUV] = coords.ToArray();
             var mesh = new ArrayMesh();
             mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
             parent.AddChild(new MeshInstance3D
             {
                 Name = name, Mesh = mesh,
                 MaterialOverride = material,
-                CastShadow = shadows ? GeometryInstance3D.ShadowCastingSetting.On
-                    : GeometryInstance3D.ShadowCastingSetting.Off
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.On
             });
         }
     }
@@ -76,7 +75,7 @@ internal static partial class CoastSettlements
     {
         private static readonly Color Wood = new("846849"), Stone = new("837c6e"), Frame = new("efe1bc"),
             Iron = new("434340"), Pane = new("34434c"), Shadow = new("362a21");
-        private readonly Batch buildings = new(true), surface = new();
+        private readonly Batch buildings = new();
 
         public void Mount(Node3D parent)
         {
@@ -84,10 +83,7 @@ internal static partial class CoastSettlements
             houses.SetShaderParameter("grain", terrain.Grain);
             houses.SetShaderParameter("night", terrain.Night);
             houses.SetShaderParameter("raining", terrain.Raining);
-            buildings.Mount(parent, "HarbourAndHamlets", houses, true);
-            var material = new ShaderMaterial { Shader = new Shader { Code = Paint } };
-            material.SetShaderParameter("grain", terrain.Grain);
-            surface.Mount(parent, "CropsAndTracks", material, false);
+            buildings.Mount(parent, "HarbourAndHamlets", houses);
         }
 
         private Vector3 Ground(Vector3 p, float rise = 0) => new(p.X, terrain.Height(p.X, p.Z) + rise, p.Z);
@@ -130,7 +126,7 @@ internal static partial class CoastSettlements
             }
         }
 
-        public void Cottage(Vector3 floor, Vector3 front, int style)
+        public Vector2 Cottage(Vector3 floor, Vector3 front, int style)
         {
             var right = Y.Cross(front);
             bool station = style == 0;
@@ -222,22 +218,13 @@ internal static partial class CoastSettlements
             Box(-.758f, 1.62f, d + .139f, .133f, .037f, .133f, Iron);
             for (int k = 0; k < 4; k++)
                 Box(0, -1.33f - k * .16f, d + .26f + k * .3f, 1.44f, 2.58f, .31f, Stone);
+            return Math.Abs(front.X) < .5f ? new(w, d) : new(d, w);
         }
 
-        // Follow the relief's 3/8/13 m cuts exactly. The two ruts are shaded on one surface so
-        // that the grass between them can be irregular without separate overlapping strips.
-        public void Garden(Vector3 p)
+        // The fence follows the relief. The furrows are part of the terrain material.
+        public byte Garden(Vector3 p)
         {
-            // Match the terrain diagonal, including maps that omit the half-cell relief samples.
-            var crop = rng.Next(2) == 0 ? new Color("687444") : new("8f7b4e");
-            int span = terrain.Width * terrain.Depth <= 4096 * Step * Step ? 5 : 10;
-            for (int i = -5; i < 5; i += span)
-            for (int j = -5; j < 5; j += span)
-            {
-                var a = p + X * i + Z * j;
-                surface.Face(Ground(a, .03f), Ground(a + X * span, .03f),
-                    Ground(a + (X + Z) * span, .03f), Ground(a + Z * span, .03f), Y, crop, Finish.Crop);
-            }
+            byte crop = rng.Next(2) == 0 ? (byte)96 : (byte)224;
             var last = Ground(p - X * 4.9f - Z * 5);
             for (int j = -5; j <= 5; j++)
             {
@@ -250,6 +237,7 @@ internal static partial class CoastSettlements
                 }
                 last = q;
             }
+            return crop;
         }
 
         public void Pier(Vector3 center, Vector3 seaward)
@@ -310,36 +298,4 @@ internal static partial class CoastSettlements
             }
         }
     }
-
-    private const string Paint = """
-        shader_type spatial;
-        render_mode diffuse_burley, specular_schlick_ggx;
-        uniform sampler2D grain : filter_linear_mipmap_anisotropic, repeat_enable;
-        varying vec3 world;
-        void vertex() {
-            world = (MODEL_MATRIX * vec4(VERTEX, 1.)).xyz;
-        }
-        void fragment() {
-            float kind = round(COLOR.a * 8.);
-            vec2 p = world.xz + world.y * vec2(.23,.35);
-            float coarse = texture(grain, p * .072).r;
-            float fine = texture(grain, p * .63).r;
-            float blade = texture(grain, p * 1.84).r;
-            float detail = 1. - smoothstep(.02, .36, length(fwidth(world)));
-            vec3 tint = COLOR.rgb * (.68 + .29 * coarse + .24 * fine + .16 * blade);
-            if (kind == 6.) {
-                float phase = world.x * 9.2 + world.z * .09 + (fine - .5) * .92;
-                float row = sin(phase) * .67 + fine * .48 + blade * .43;
-                vec3 leaves = tint * (.73 + .48 * blade + .36 * coarse);
-                vec3 soil = vec3(.385,.306,.204) * (.69 + .29 * coarse + .28 * fine + .23 * blade);
-                tint = mix(leaves, soil, (.14 + detail * .57) * smoothstep(.32,1.23,row));
-                tint *= .89 + .14 * sin(world.x * 2.31 + .07 * world.z + .58 * fine);
-                NORMAL = normalize(NORMAL + (VIEW_MATRIX * vec4(.13 * cos(phase) + .15 * (fine - .5),
-                    .0,.13 * (blade - .5), .0)).xyz * detail);
-            }
-            ALBEDO = tint;
-            ROUGHNESS = .9;
-            SPECULAR = .11;
-        }
-        """;
 }
