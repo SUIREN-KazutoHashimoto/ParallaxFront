@@ -5,18 +5,18 @@ namespace Parallax.Client;
 
 internal static partial class Forest
 {
-    public static void PlantField(Node3D parent, Archipelago world, FieldScenario scenario, TerrainFinish ground)
+    public static void PlantField(Node3D parent, Archipelago world, FieldTerrain scenario, TerrainFinish ground)
     {
         var map = scenario.Map;
         if (!map.Land.Contains(true)) return;
         var shade = new CanopyShade((int)world.Width, (int)world.Depth);
         var root = new Node3D { Name = "Grove" };
         parent.AddChild(root);
-        var rng = new Random(scenario.Generation.Seed ^ 0x564547);
+        var rng = new Random(scenario.Seed ^ 0x564547);
         float Pick(float lo, float hi) => Mathf.Lerp(lo, hi, rng.NextSingle());
         using var grove = new FastNoiseLite
         {
-            Seed = scenario.Generation.Seed ^ 731, Frequency = .012f, FractalOctaves = 3
+            Seed = scenario.Seed ^ 731, Frequency = .012f, FractalOctaves = 3
         };
         var needle = Foliage(true);
         var leaf = Foliage(false);
@@ -67,7 +67,7 @@ internal static partial class Forest
                 int k = j * map.Width + i;
                 if (!map.Land[k]) continue;
                 float x = i * step, z = j * step;
-                bool lane = scenario.Regions.Ground[k];
+                bool lane = scenario.Ground[k];
                 float forest = Mathf.SmoothStep(-.15f, .34f, grove.GetNoise2D(x, z));
                 float cover = .025f + .79f * forest * forest;
                 float type = .49f + .94f * grove.GetNoise2D(x + 442, z - 355);

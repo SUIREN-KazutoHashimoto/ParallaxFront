@@ -4,6 +4,7 @@ render_mode diffuse_burley, specular_schlick_ggx;
 uniform sampler2D grain : filter_linear_mipmap, repeat_enable;
 uniform bool glass = false;
 uniform bool wheels = false;
+uniform bool exercise = false;
 uniform bool field_detail = false;
 uniform bool road = false;
 uniform bool launch = false;
@@ -114,6 +115,35 @@ void fragment() {
             ALBEDO *= .92 - .14 * seam;
             ROUGHNESS = .92;
         }
+    }
+    if (exercise && !glass) {
+        // Mottled matte finishes and panel wash. Keep team hues on the identification patches.
+        float neutral = dot(tint, vec3(.25,.64,.11));
+        float emblem = smoothstep(.15, .33, max(max(tint.r,tint.g),tint.b)-min(min(tint.r,tint.g),tint.b));
+        vec3 coat = mix(ALBEDO, vec3(neutral), .13);
+        float sun_bleach = texture(grain, vec2(local.x * .34 + local.z * .19, local.y * 1.19)).r - .5;
+        if (road) {
+            vec2 field = vec2(local.x - .62 * local.z, local.y * .94 + .46 * local.z);
+            float shapes = texture(grain, field * .053).r + .19 * (fine - .5);
+            vec3 patch = mix(vec3(.51,.54,.51), vec3(.87,.93,.81), smoothstep(.414,.46,shapes));
+            patch = mix(patch, vec3(.78,.67,.57), smoothstep(.68,.727,shapes));
+            float painted = smoothstep(.016,.065,tint.g-tint.b) * (1.-emblem);
+            coat *= mix(vec3(.83), patch, painted);
+            coat *= .79 + .21 * smoothstep(.50,1.38,local.y);
+        } else {
+            // Less specular glare on light-grey aircraft and hull plating.
+            coat *= launch ? vec3(.64,.68,.72) : vec3(.75,.78,.80);
+            coat *= 1. - (launch ? .24 : .15) * smoothstep(.42,.94,neutral);
+            if (launch) {
+                float fade = .74 + .26 * smoothstep(.03,2.83,local.y);
+                coat *= fade;
+                float runoff = texture(grain, vec2(local.x * 1.84 + local.z, local.y * .132)).r;
+                coat *= 1. - .16 * smoothstep(.61,.78,runoff);
+            }
+        }
+        ALBEDO = mix(coat, ALBEDO * .60, emblem) * (1. + .16 * sun_bleach);
+        ROUGHNESS = max(ROUGHNESS, .53);
+        METALLIC = .095;
     }
     if (waterline > -500. && CAMERA_POSITION_WORLD.y >= waterline) {
         float depth = waterline - (INV_VIEW_MATRIX * vec4(VERTEX, 1.)).y;

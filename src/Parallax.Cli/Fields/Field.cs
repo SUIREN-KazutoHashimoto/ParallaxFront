@@ -13,7 +13,11 @@ internal static partial class Program
 {
     private static readonly string[] FieldHelp =
     [
-        "field generate [generation options] --out <new.json>",
+        "field generate [generation options | --preset exercise] --out <new.json>",
+        "field costs [--preset exercise | --scenario <file> | --draft <file> | --profile <profile>]",
+        "field equip --scenario <file> --unit ID --socket <path> --part <id|none> --out <new.json>",
+        "field budget --scenario <file> --team ID --limit N --out <new.json>",
+        "The fixed exercise preset can also be used with field run and field place.",
         "field empty --width 12..128 --depth 12..128 --out <new.json>",
         "field draft --scenario <file> --name <alias> --user <user directory>",
         "field export (--draft <file> | --scenario <file> | --profile <profile>) --id <pack.id> --name <title> --user <user directory>",
@@ -41,6 +45,9 @@ internal static partial class Program
         ["compare", var first, var second] => CompareFields(first, second),
         ["series", .. var options] => Series(options),
         ["measure", .. var options] => Measure(options),
+        ["costs", .. var options] => Charges(ReadField(Parse(options, "--preset", "--scenario", "--draft", "--profile", "--root", "--user")).Draft),
+        ["equip", .. var options] => Refit(Parse(options, "--scenario", "--unit", "--socket", "--part", "--out"), false),
+        ["budget", .. var options] => Refit(Parse(options, "--scenario", "--team", "--limit", "--out"), true),
         ["generate", .. var options] => GenerateField(Parse(options, [.. GenerationOptions, "--out"])),
         ["empty", .. var options] => EmptyField(Parse(options, "--width", "--depth", "--out")),
         ["draft", .. var options] => SaveFieldDraft(Parse(options, "--scenario", "--name", "--user")),
@@ -93,6 +100,8 @@ internal static partial class Program
             return library.LoadSnapshot(FieldLibrary.Read(scenario));
         string name = opts.GetValueOrDefault("--preset") ?? "integrated";
         if (!GenerationOptions.Skip(1).Any(opts.ContainsKey)) return library.BuiltIn(name);
+        if (name == "exercise")
+            throw new ValidationError("PRESET", "Exercise is a fixed map. Use --preset exercise without generation options.");
         var p = FieldGenerator.Default(name);
         return library.Generate(p with
         {

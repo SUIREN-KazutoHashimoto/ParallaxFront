@@ -17,7 +17,7 @@ public sealed class FieldLibrary(string contentRoot, string? userRoot = null)
 
     public FieldContent BuiltIn(string preset)
     {
-        if (preset is not ("ground" or "sea" or "integrated"))
+        if (preset is not ("ground" or "sea" or "integrated" or "exercise"))
             throw new ValidationError("PRESET", "Unknown preset.");
         return Installed.ResolveField(PackResolver.LoadProfile(Path.Combine(DataRoot, "profiles", preset + ".json")));
     }
@@ -25,7 +25,11 @@ public sealed class FieldLibrary(string contentRoot, string? userRoot = null)
     public FieldContent LoadSnapshot(FieldScenario draft)
     {
         FieldValidator.Validate(draft);
-        var profile = PackResolver.LoadProfile(Path.Combine(DataRoot, "profiles", draft.Generation.Preset + ".json"));
+        // A fixed terrain can have a different content owner than its generation recipe.
+        // Preserve the entire dependency lock when a built-in exercise makes a JSON round trip.
+        string owner = draft.ScenarioId == "exercise" && draft.UnitCatalog.Any(t =>
+            t.NameKey.StartsWith("pf.exercise:", StringComparison.Ordinal)) ? "exercise" : draft.Generation.Preset;
+        var profile = PackResolver.LoadProfile(Path.Combine(DataRoot, "profiles", owner + ".json"));
         return Installed.ResolveField(profile, draft);
     }
 

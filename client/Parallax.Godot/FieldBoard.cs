@@ -8,15 +8,16 @@ namespace Parallax.Client;
 /// <summary>Only the projected view feeds the moving models, public markers and pick targets.</summary>
 internal partial class FieldBoard : SpectatorViewport
 {
-    private sealed class Actor(Node3D model, string layer, Color color, ShaderMaterial? effect)
+    private sealed class Actor(Node3D model, string layer, string shape, string badge, Color color, ShaderMaterial? effect)
     {
         public readonly Node3D Model = model;
         public readonly Color Accent = color;
-        public readonly string Layer = layer;
+        public readonly string Layer = layer, Shape = shape, Badge = badge;
         public Vector3 Start, Target, CellCenter;
         public readonly ShaderMaterial? Effect = effect;
         public double Departed;
-        public double? WakeStart;
+        public double? TravelStart, BankStart;
+        public float EntryYaw;
         public float Fraction = 1, Seconds, StartYaw, TargetYaw;
     }
 
@@ -24,13 +25,14 @@ internal partial class FieldBoard : SpectatorViewport
     private readonly Dictionary<string, Rect2> tags = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Color> colors = new(StringComparer.Ordinal);
     private readonly Dictionary<string, int> movement = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> shapes = new(StringComparer.Ordinal);
     private Archipelago terrain = null!;
     private Node3D? land;
     private Godot.Environment underwater = null!;
     private SurveyView? view;
     private FieldMap? map;
-    private Lighting? lighting;
-    private int seed;
+    private FieldTerrain? landscape;
+    private Lighting? lighting => landscape?.Environment;
     private string? selected;
     private float rate;
     private double elapsed;
@@ -47,9 +49,9 @@ internal partial class FieldBoard : SpectatorViewport
         "air" => "空中", "ground" => "地上", "surface" => "海上", "underwater" => "水中", _ => "共通"
     };
 
-    public void Configure(FieldScenario field, bool reset)
+    public void Configure(FieldStage field, bool reset)
     {
-        bool rebuild = map != field.Map || lighting != field.Environment || seed != field.Generation.Seed;
+        bool rebuild = landscape != field.Land;
         if (rebuild)
         {
             if (land != null)
@@ -57,12 +59,11 @@ internal partial class FieldBoard : SpectatorViewport
                 scene.RemoveChild(land);
                 land.QueueFree();
             }
-            map = field.Map;
-            lighting = field.Environment;
-            seed = field.Generation.Seed;
+            landscape = field.Land;
+            map = landscape.Map;
             land = new Node3D();
             scene.AddChild(land);
-            terrain = new Archipelago(field);
+            terrain = new Archipelago(landscape);
             terrain.Build(land);
             var sky = land.GetChild<WorldEnvironment>(0).Environment;
             // High mist density can obscure a whole map at altitude. Preserve its hue while flying up.
@@ -79,11 +80,15 @@ internal partial class FieldBoard : SpectatorViewport
         else if (reset) Rig.Overview();
         if (reset) { selected = null; view = null; }
         colors.Clear();
-        foreach (var team in field.Teams) colors[team.Id] = new(team.Color);
+        foreach (var team in field.Paint) colors[team.Id] = new(team.Color);
         movement.Clear();
-        foreach (var type in field.UnitCatalog) movement[type.Id] = type.StepTicks;
-        foreach (var id in actors.Keys.ToArray())
-            if (rebuild || !field.Roster.Any(u => u.Id == id)) Remove(id);
+        shapes.Clear();
+        foreach (var type in field.Types)
+        {
+            movement[type.Id] = type.StepTicks;
+            shapes[type.Id] = type.ShapeId;
+        }
+        if (rebuild) foreach (var id in actors.Keys.ToArray()) Remove(id);
     }
 
     private void Remove(string id)
@@ -94,37 +99,44 @@ internal partial class FieldBoard : SpectatorViewport
         actors.Remove(id);
     }
 
-    private Actor Resolve(SurveyUnit unit)
+    private Actor Resolve(SurveyUnit unit, GearNode? trim)
     {
+        string shape = shapes[unit.Type];
+        string badge = trim?.At("badge")?.Part ?? trim?.Part ?? "";
         Color team = colors.GetValueOrDefault(unit.Team, White);
         if (actors.TryGetValue(unit.Id, out var actor))
         {
-            if (actor.Layer == unit.Layer && actor.Accent == team) return actor;
+            if (actor.Shape == shape && actor.Accent == team && actor.Badge == badge) return actor;
             Remove(unit.Id);
         }
-        var model = VehicleModels.Field(unit.Layer, team, terrain, out var effect);
+        var model = VehicleModels.Create(shape, unit.Layer, badge, team, terrain, out var effect);
         scene.AddChild(model);
         model.Visible = false;
-        return actors[unit.Id] = new Actor(model, unit.Layer, team, effect);
+        return actors[unit.Id] = new Actor(model, unit.Layer, shape, badge, team, effect);
     }
 
     public void Present(SurveyView next, string? selection, float speed)
     {
         long advance = view == null ? -1 : next.Tick - view.Tick;
         bool moving = speed > 0 && advance >= 0;
+        // Pausing a long step must freeze the visible body at the exact sub-tick position.
+        // A seek, edited roster or change of audience still starts a fresh projection.
+        bool sameFrame = advance == 0 && view!.Units.SequenceEqual(next.Units) && next.Tick != 0;
         bool reseat = selected != selection && Following;
         if (!moving || !view!.Units.Select(u => u.Id).SequenceEqual(next.Units.Select(u => u.Id))) Audio.Stop();
         selected = selection;
         view = next;
-        if (!moving || advance != 0) elapsed = next.Tick / (double)FieldScenario.TickHz;
+        if (!sameFrame) elapsed = next.Tick / (double)FieldScenario.TickHz;
         rate = speed;
         var ids = next.Units.Select(u => u.Id).ToHashSet(StringComparer.Ordinal);
-        foreach (var (id, actor) in actors) if (!ids.Contains(id)) actor.Model.Visible = false;
+        // A narrower perspective revokes the model, its trim, position, wake and shadows.
+        if (actors.Count > 0 && actors.Keys.Any(id => !ids.Contains(id)))
+            foreach (var id in actors.Keys.Where(id => !ids.Contains(id)).ToArray()) Remove(id);
         var offsets = SharedCells(next);
         for (int i = 0; i < next.Units.Length; i++)
         {
             var unit = next.Units[i];
-            var actor = Resolve(unit);
+            var actor = Resolve(unit, next.Equipment.IsEmpty ? null : next.Equipment[i].At("trim"));
             // Derive the pose from this view even after a seek or a change of audience.
             float yaw = next.Headings.IsEmpty ? 0 : next.Headings[i] switch
             {
@@ -139,10 +151,10 @@ internal partial class FieldBoard : SpectatorViewport
             actor.CellCenter = center;
             bool discontinuity = !actor.Model.Visible || advance < 0 || advance > movement[unit.Type]
                 || Mathf.Abs(travel.X) + Mathf.Abs(travel.Z) > Archipelago.Spacing + .01f;
-            if (!moving || discontinuity)
+            if (discontinuity || (!moving && !sameFrame))
             {
                 // Do not draw a route from an earlier perspective, a seek or a previous setup.
-                actor.WakeStart = null;
+                actor.TravelStart = actor.BankStart = null;
                 actor.Start = actor.Target = target;
                 actor.Fraction = 1;
                 actor.StartYaw = actor.TargetYaw = yaw;
@@ -153,16 +165,22 @@ internal partial class FieldBoard : SpectatorViewport
                 if (actor.Fraction < 1) Pose(actor);
                 actor.Start = actor.Fraction < 1 ? actor.Model.Position : actor.Target;
                 actor.StartYaw = actor.Fraction < 1 ? actor.Model.Rotation.Y : actor.TargetYaw;
+                if (actor.Shape == "jet" && Mathf.Abs(Mathf.AngleDifference(actor.TargetYaw, yaw)) > .02f)
+                {
+                    var direction = actor.Model.Transform.Basis.X;
+                    actor.EntryYaw = Mathf.Atan2(-direction.Z, direction.X);
+                    actor.BankStart = elapsed;
+                }
                 actor.TargetYaw = yaw;
                 actor.Target = target;
                 actor.Fraction = 0;
                 // Continuous travel over a new cell boundary should not abruptly stop the wash.
                 // A presentation-only offset at a shared stop cannot start a new wake.
-                if (actor.Layer == "surface")
+                if (actor.Layer == "surface" || actor.Shape is "infantry" or "tank" or "carrier")
                 {
-                    if (travel == Vector3.Zero) actor.WakeStart = null;
-                    else if (actor.WakeStart == null || elapsed - actor.Departed - actor.Seconds > .055)
-                        actor.WakeStart = elapsed;
+                    if (travel == Vector3.Zero) actor.TravelStart = null;
+                    else if (actor.TravelStart == null || elapsed - actor.Departed - actor.Seconds > .055)
+                        actor.TravelStart = elapsed;
                 }
                 actor.Departed = elapsed;
                 actor.Seconds = travel == Vector3.Zero ? .32f : movement[unit.Type] / (float)FieldScenario.TickHz;
@@ -178,13 +196,13 @@ internal partial class FieldBoard : SpectatorViewport
     protected override void Approach()
     {
         if (selected != null && actors.TryGetValue(selected, out var actor) && actor.Model.Visible)
-            Rig.Transition(() => Rig.Visit(actor.Model.Transform, actor.Layer, false));
+            Rig.Transition(() => Rig.Visit(actor.Model.Transform, actor.Layer, false, actor.Shape));
     }
 
     public void Visit(bool follow)
     {
         if (selected == null || !actors.TryGetValue(selected, out var actor) || !actor.Model.Visible) return;
-        Rig.Visit(actor.Model.Transform, actor.Layer, follow);
+        Rig.Visit(actor.Model.Transform, actor.Layer, follow, actor.Shape);
         DrawScene();
     }
 
@@ -209,7 +227,7 @@ internal partial class FieldBoard : SpectatorViewport
             elapsed = Math.Min(elapsed + dt, (view.Tick + 1) / (double)FieldScenario.TickHz);
             foreach (var (id, actor) in actors)
             {
-                if (!actor.Model.Visible || actor.Layer == "ground" && actor.Fraction >= 1) continue;
+                if (!actor.Model.Visible || actor.Shape == "truck" && actor.Fraction >= 1) continue;
                 // On large boards distant machinery only needs the poses submitted by Present.
                 if (actors.Count > 32 && id != selected && camera.Position.DistanceSquaredTo(actor.Target) > 22500)
                     continue;
@@ -223,7 +241,7 @@ internal partial class FieldBoard : SpectatorViewport
 
     internal override void RenderAudio(FieldSound mixer) =>
         mixer.Update(camera.Transform, Rig.Height, terrain.Sea, Underwater, lighting?.Weather == "rain",
-            actors.Values.Where(a => a.Model.Visible).Select(a => (a.Layer, a.Model.Position, a.Fraction < 1)));
+            actors.Values.Where(a => a.Model.Visible).Select(a => (a.Shape is "infantry" or "jet" or "tank" or "carrier" or "ship" ? a.Shape : a.Layer, a.Model.Position, a.Fraction < 1)));
 
     internal (int X, int Z)? ProjectCell(Vector2 point)
     {

@@ -47,7 +47,7 @@ internal partial class FieldDesk
         perspective = Perspective.All;
         if (!Draft.Roster.Any(u => u.Id == selected)) selected = Draft.Roster[0].Id;
         selectedIndex = Draft.Roster.IndexOf(Draft.Roster.First(u => u.Id == selected));
-        board.Configure(Draft, false);
+        board.Configure(FieldStage.From(Draft), false);
         BuildMatch();
         Refresh();
     }
@@ -160,7 +160,8 @@ internal partial class FieldDesk
         actor = Text(side, "", 65, 160, 229, 43, 19, Mint, Bold, Center);
         information = Text(side, "", 20, 220, 320, 38, 16, White, Mono, Center);
         reason = Text(side, "", 20, 264, 320, 56, 16, White, Bold);
-        notices = Text(side, "", 20, 332, 320, 111, 15, Muted);
+        linkStatus = Text(side, "", 20, 323, 320, 31, 14, Mint);
+        notices = Text(side, "", 20, 353, 320, 99, 15, Muted);
         Rect(side, 20, 463, 320, 1, Line);
         Text(side, "直近のイベント", 20, 484, 320, 40, 19, White, Bold);
         for (int i = 0; i < history.Length; i++)
@@ -197,7 +198,7 @@ internal partial class FieldDesk
     {
         "start" => "開始", "open" => "公開", "closed" => "完了", "received" => "通知を受信",
         "point" => "得点", "score" => "目標点に到達", "time" => "時間終了",
-        "no-task" => "対応する課題を待機", "unreachable" => "行動領域外で待機",
+        "no-chart" => "地図端末なし・待機", "no-task" => "対応する課題を待機", "unreachable" => "行動領域外で待機",
         "not-ready" => "始動時刻を待機", "at-known" => "課題の位置に到着", "toward-known" => "受信した課題へ移動",
         _ when code.StartsWith("policy-", StringComparison.Ordinal) => "方針   " + Resolution(code[7..]),
         _ => code
@@ -208,6 +209,8 @@ internal partial class FieldDesk
         for (int i = 0; i < 3; i++) Paint(audienceButtons[i], (int)perspective == i);
         var u = view.Units.First(a => a.Id == selected);
         var p = u.Position;
+        var kit = view.Equipment[view.Units.IndexOf(u)];
+        linkStatus.Text = KitSummary(kit);
         actor.Text = $"{Short(u.Id, 7)}   /   {Short(content.NameOf(Draft.UnitCatalog.First(t => t.Id == u.Type)), 7)}";
         Tint(actor, new Color(Draft.Teams.First(t => t.Id == u.Team).Color).Lightened(.4f));
         information.Text = $"X {p.X}     Y {p.Y}     Z {p.Z}";

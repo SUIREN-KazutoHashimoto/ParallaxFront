@@ -28,6 +28,11 @@ public sealed record FieldContent(ContentLock Lock, ImmutableDictionary<string, 
         if (!language.Equals("ja", StringComparison.OrdinalIgnoreCase)) return type.Id;
         return type.NameKey switch
         {
+            "pf.exercise:infantry" => "歩兵",
+            "pf.exercise:tank" => "戦車",
+            "pf.exercise:carrier" => "装甲車",
+            "pf.exercise:jet" => "戦闘機",
+            "pf.exercise:ship" => "軍艦",
             "pf.survey:rover" => "調査車",
             "pf.survey:skimmer" => "調査艇",
             "pf.survey:diver" => "水中探査艇",

@@ -13,7 +13,8 @@ internal sealed class FieldSound
     private readonly AudioStreamPlayer? player;
     private AudioStreamGeneratorPlayback? playback;
     private readonly Vector2[] buffer = new Vector2[1024];
-    private readonly Motor[] engines = new Motor[4];
+    private const int Families = 9;
+    private readonly Motor[] engines = new Motor[Families];
     private Channel left = new(0x410c3e71), right = new(0xa6b419cb);
     private Vector4 weather, target;
     private long cursor;
@@ -104,20 +105,28 @@ internal sealed class FieldSound
         target = new(Mathf.SmoothStep(2, 110, height), surf, rain ? 1 : 0, underwater ? 1 : 0);
 
         // Sum power per vehicle family. More pieces affect the balance, never the number of oscillators.
-        Span<Power> sources = stackalloc Power[4];
+        Span<Power> sources = stackalloc Power[Families];
         sources.Clear();
         Vector3 ear = listener.Basis.X.Normalized();
         foreach (var (layer, position, moving) in visible)
         {
-            int i = layer switch { "ground" => 0, "surface" => 1, "air" => 2, "underwater" => 3, _ => -1 };
+            int i = layer switch
+            {
+                "ground" => 0, "surface" => 1, "air" => 2, "underwater" => 3,
+                "infantry" => 4, "tank" => 5, "carrier" => 6, "jet" => 7, "ship" => 8, _ => -1
+            };
+            if (i == 4 && !moving) continue;
             if (i < 0) continue;
             Vector3 offset = position - listener.Origin;
             float distance = offset.Length();
-            float scale = i switch { 0 => 16, 1 => 23, 2 => 32, _ => 10 };
+            float scale = i switch
+            {
+                0 => 16, 1 => 23, 2 => 32, 4 => 4.2f, 5 => 22, 6 => 18, 7 => 54, 8 => 36, _ => 10
+            };
             float range = distance / scale;
             if (range >= 6) continue;
             float level = (1 - Mathf.SmoothStep(4, 6, range)) / (1 + range * range);
-            if (underwater && i is 0 or 2 || !underwater && i == 3) level *= .06f;
+            if (underwater && i is 0 or 2 or 4 or 5 or 6 or 7 || !underwater && i == 3) level *= .06f;
             float pan = .89f * offset.Dot(ear) / MathF.Max(distance, 1.1f);
             sources[i].Add(level * level, pan, moving);
         }
@@ -216,7 +225,35 @@ internal sealed class FieldSound
     {
         public Vector3 Target;
         private Vector3 mix;
-        private float phase;
+        private float phase, impact, low, grit;
+        private uint seed;
+
+        // Procedural wind rush, gravel and cloth. The mix holds no unit IDs or coordinates.
+        private float Texture(int kind, float load, float flutter)
+        {
+            if (seed == 0) seed = 0x54b93a77u ^ (uint)kind;
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            float n = unchecked((int)seed) * (1f / 2147483648f);
+            low += .026f * (n - low);
+            grit += .36f * (n - grit);
+            if (kind == 4)
+            {
+                // Two footfalls for a two-metre cycle in the default jogging animation.
+                impact += Step * (3.48f + .07f * flutter);
+                if (impact >= MathF.Tau) impact -= MathF.Tau;
+                float envelope = MathF.Exp(-impact * 1.13f);
+                return envelope * (.28f * low + .095f * (grit - low) + .089f * MathF.Sin(phase));
+            }
+            return kind switch
+            {
+                5 => .031f * low + .019f * load * grit * (.47f + .53f * MathF.Sin(phase * 2)),
+                6 => .027f * low + .012f * load * grit,
+                7 => .23f * low + .057f * (grit - low),
+                _ => .044f * low + .014f * load * grit
+            };
+        }
 
         public Vector2 Sample(int kind, float flutter, float pulse)
         {
@@ -228,6 +265,8 @@ internal sealed class FieldSound
                 0 => 42 + 31 * load,
                 1 => 33 + 24 * load,
                 2 => 78 + 22 * load,
+                4 => 87 + 12 * MathF.Exp(-impact * 3),
+                5 => 31 + 18 * load, 6 => 40 + 27 * load, 7 => 118 + 44 * load, 8 => 26 + 12 * load,
                 _ => 96 + 30 * load
             };
             phase += Step * (hz + .69f * flutter + .21f * pulse);
@@ -238,8 +277,14 @@ internal sealed class FieldSound
                 0 => .046f * (tone + .29f * MathF.Sin(4 * phase + pulse * .14f)),
                 1 => .048f * (tone + .25f * MathF.Sin(3 * phase + .92f)) * (1 + .07f * pulse),
                 2 => .036f * (tone + .19f * MathF.Sin(5 * phase)) * (1 + .26f * pulse),
+                4 => 0f,
+                5 => .059f * (tone + .39f * MathF.Sin(phase * 3 + .42f)) * (.93f + .07f * flutter),
+                6 => .043f * (tone + .24f * MathF.Sin(phase * 4 + pulse * .29f)),
+                7 => .015f * (tone + .23f * MathF.Sin(phase * 5 + .21f * pulse)),
+                8 => .047f * (tone + .28f * MathF.Sin(phase * 3 + .12f * flutter)),
                 _ => .022f * tone
             };
+            if (kind >= 4) sound += Texture(kind, load, flutter);
             return new Vector2(mix.X, mix.Y) * (sound * (.53f + .61f * load));
         }
     }

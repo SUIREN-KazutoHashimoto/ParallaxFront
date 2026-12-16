@@ -33,11 +33,13 @@ public partial class Main : Node
 
     private FieldDesk? fieldDesk;
 
-    private void EnterFields()
+    private void EnterFields() => EnterFields("integrated");
+
+    private void EnterFields(string preset)
     {
         if (!editing || fieldDesk != null) return;
         var fields = library.Fields;
-        var content = fields.BuiltIn("integrated");
+        var content = fields.BuiltIn(preset);
         board.EndLook();
         board.BlockInput = true;
         root.Visible = false;
@@ -73,7 +75,8 @@ public partial class Main : Node
         Rect(root, 0, 0, 1440, 900, Ink);
         string? evidence = null;
 #if DEBUG
-        if (OS.GetCmdlineUserArgs() is ["--check-ui" or "--flight-preview" or "--check-fields" or "--field-flight" or "--field-stills", var folder])
+        if (OS.GetCmdlineUserArgs() is ["--check-ui" or "--flight-preview" or "--check-exercise"
+            or "--exercise-film" or "--exercise-stills" or "--check-fields" or "--field-flight" or "--field-stills", var folder])
         {
             evidence = Path.GetFullPath(folder);
             if (Directory.Exists(evidence)) { GD.PrintErr("Evidence path already exists."); GetTree().Quit(2); return; }
@@ -117,11 +120,14 @@ public partial class Main : Node
             if (evidence != null)
             {
                 if (OS.GetCmdlineUserArgs()[0] == "--flight-preview") CaptureFlight(evidence);
-                else if (OS.GetCmdlineUserArgs()[0] is "--field-flight" or "--field-stills" or "--check-fields")
+                else if (OS.GetCmdlineUserArgs()[0] is "--field-flight" or "--field-stills" or "--check-exercise"
+                    or "--exercise-film" or "--exercise-stills" or "--check-fields")
                 {
                     EnterFields();
                     string flag = OS.GetCmdlineUserArgs()[0];
-                    if (flag == "--check-fields") fieldDesk!.Check(evidence);
+                    if (flag is "--exercise-film" or "--exercise-stills") fieldDesk!.CaptureExercise(evidence, flag == "--exercise-stills");
+                    else if (flag == "--check-exercise") fieldDesk!.CheckExercise(evidence);
+                    else if (flag == "--check-fields") fieldDesk!.Check(evidence);
                     else fieldDesk!.CaptureFlight(evidence, flag == "--field-stills");
                 }
                 else CheckUi(evidence);

@@ -1,0 +1,14 @@
+{
+  "part": "rig",
+  "children": [
+    {
+      "part": "radio",
+      "children": [{"part": "all", "children": []}]
+    },
+    {"part": "chart", "children": []},
+    {
+      "part": "pennant",
+      "children": [{"part": "wave", "children": []}]
+    }
+  ]
+}

@@ -109,7 +109,11 @@ internal partial class FieldBoard
             if (grouped.Contains(unit.Id)) continue;
             var actor = actors[unit.Id];
             var p = actor.Model.Position;
-            var anchor = p + Vector3.Up * (unit.Layer switch { "ground" => 2.6f, "surface" => 3.6f, _ => 1.1f });
+            var anchor = p + Vector3.Up * (actor.Shape switch
+            {
+                "infantry" => 2.07f, "tank" or "carrier" => 3.28f, "ship" => 11.9f, "jet" => 2.8f,
+                "truck" => 2.6f, "boat" => 3.6f, _ => 1.1f
+            });
             if (camera.IsPositionBehind(anchor)) continue;
             var pixel = camera.UnprojectPosition(anchor);
             if (!bounds.HasPoint(pixel)) continue;

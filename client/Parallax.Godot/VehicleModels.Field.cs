@@ -13,6 +13,20 @@ internal static partial class VehicleModels
         ShaderMaterial Mechanics, PlaneMesh? Patch);
     private static readonly ConditionalWeakTable<Texture2D, Dictionary<(string Layer, Color Color), Kit>> Kits = new();
 
+    private static ShaderMaterial Coating(Archipelago terrain, string layer, bool glass = false, bool wheels = false)
+    {
+        var material = new ShaderMaterial { Shader = GD.Load<Shader>("res://Brushwork.gdshader") };
+        material.SetShaderParameter("grain", terrain.Grain);
+        if (layer is "surface" or "underwater") material.SetShaderParameter("waterline", terrain.Sea);
+        material.SetShaderParameter("field_detail", true);
+        material.SetShaderParameter("glass", glass);
+        material.SetShaderParameter("wheels", wheels);
+        material.SetShaderParameter("road", layer == "ground");
+        material.SetShaderParameter("launch", layer == "surface");
+        material.SetShaderParameter("night", terrain.Night);
+        return material;
+    }
+
     private static Kit BuildKit(string layer, Color team, Archipelago terrain)
     {
         Parts body = new(), windows = new();
@@ -23,20 +37,7 @@ internal static partial class VehicleModels
             case "surface": SurveyLaunch(body, windows, team); break;
             default: ObservationPod(body, windows, team); break;
         }
-        ShaderMaterial Coating(bool glass = false, bool wheels = false)
-        {
-            var material = new ShaderMaterial { Shader = GD.Load<Shader>("res://Brushwork.gdshader") };
-            material.SetShaderParameter("grain", terrain.Grain);
-            if (layer is "surface" or "underwater") material.SetShaderParameter("waterline", terrain.Sea);
-            material.SetShaderParameter("field_detail", true);
-            material.SetShaderParameter("glass", glass);
-            material.SetShaderParameter("wheels", wheels);
-            material.SetShaderParameter("road", layer == "ground");
-            material.SetShaderParameter("launch", layer == "surface");
-            material.SetShaderParameter("night", terrain.Night);
-            return material;
-        }
-        var paint = Coating();
+        var paint = Coating(terrain, layer);
         var moving = layer switch { "ground" => Wheel(), "air" => Rotor(), _ => Propeller() };
         PlaneMesh? patch = layer switch
         {
@@ -44,8 +45,8 @@ internal static partial class VehicleModels
             "surface" => new() { Size = new(26, 14), SubdivideWidth = 50, SubdivideDepth = 27 },
             _ => null
         };
-        return new(body.Mesh(), windows.Mesh(), moving.Mesh(), DistantHull(layer, team), paint, Coating(glass: true),
-            layer == "ground" ? Coating(wheels: true) : paint, patch);
+        return new(body.Mesh(), windows.Mesh(), moving.Mesh(), DistantHull(layer, team), paint, Coating(terrain, layer, glass: true),
+            layer == "ground" ? Coating(terrain, layer, wheels: true) : paint, patch);
     }
 
     // A few dozen triangles per distant vehicle, still representing the same family, team and heading.

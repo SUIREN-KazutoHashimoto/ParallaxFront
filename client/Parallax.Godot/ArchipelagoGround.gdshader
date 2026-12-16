@@ -8,6 +8,7 @@ uniform sampler2D grain : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform float sea_level;
 uniform float display_time;
 uniform float rain;
+uniform bool temperate = false;
 uniform bool outcrop = false;
 varying vec3 world;
 varying float incline;
@@ -30,6 +31,7 @@ void fragment() {
     float grain_light = .52 + .25 * stones + .32 * grit + .38 * sand;
     float moisture = smoothstep(.22, .84, .62 * broad + .28 * cover + .10 * stones);
     vec3 turf = mix(vec3(.205, .307, .161), vec3(.645, .558, .334), moisture);
+    if (temperate) turf = mix(vec3(.174, .251, .137), vec3(.462, .435, .306), moisture);
     turf *= (.68 + .42 * cover + .12 * grit) * grain_light;
     vec3 cliff = mix(vec3(.22, .218, .186), vec3(.71, .68, .61), .33 * cover + .25 * stones + .42 * stripe);
     float fissure = 1. - smoothstep(.016, .059, abs(stripe + .27 * (grit - .5) - .43));

@@ -1,52 +1,53 @@
 namespace Parallax.Core.Fields;
 
 /// <summary>
-/// Per-tick shortest paths depend solely on the terrain, layer and a destination learned by the caller.
-/// Reusing the reverse distance field within one tick does not persist any input across frames.
+/// World-side public map component. It knows terrain and movement domains, but has
+/// no access to the list of actual open tasks, the roster, scores or pending messages.
 /// </summary>
 internal sealed class SurveyRoutes(FieldMap map, Regions regions)
 {
     private readonly Dictionary<(string Layer, int X, int Z), int[]> distances = [];
     private static readonly (int X, int Z)[] Directions = [(1, 0), (0, 1), (-1, 0), (0, -1)];
 
-    public SurveyUnit Decide(SurveyUnit self, string policy, long tick, int first, int interval)
-    {
-        SurveyUnit Stay(string mode, string reason, SurveyNotice? notice = null) =>
-            self with { Mode = mode, Reason = reason, TargetId = notice?.Task.Id, NoticeId = notice?.Id };
-        if (tick < first) return Stay("ready", "not-ready");
-        // Delivery can still change Known between action ticks. The last decision has not changed.
-        if ((tick - first) % interval != 0) return self;
+    private RouteChoice[] buffer = [];
 
-        SurveyNotice? target = null, blocked = null;
-        int best = int.MaxValue;
-        string preferred = policy == "bonus" ? "bonus" : "collect";
-        // Known is sorted by task ID, which also breaks ties at equal policy priority and distance.
-        foreach (var notice in self.Known)
+    // The scratch buffer belongs to this tick. Only its populated prefix is ever
+    // handed to the synchronous decision, so no previous recipient's choices leak.
+    public ReadOnlySpan<RouteChoice> ChoicesFor(SurveyUnit self, long tick)
+    {
+        if (buffer.Length < self.Known.Length) buffer = new RouteChoice[self.Known.Length];
+        int count = 0;
+        for (int i = 0; i < self.Known.Length; i++)
         {
-            if (notice.Kind != "open") continue;
+            var notice = self.Known[i];
+            if (notice.Recipient != self.Id || notice.Due > tick || notice.Kind != "open") continue;
             var task = notice.Task;
             if (task.Layer != "any" && task.Layer != self.Layer) continue;
-            int distance = Distance(self.Layer, self.Position, task);
-            if (distance < 0) { blocked ??= notice; continue; }
-            if (target != null && (task.Kind == target.Task.Kind ? distance >= best : task.Kind != preferred))
-                continue;
-            best = distance;
-            target = notice;
+            var grid = DistancesTo(self.Layer, task);
+            int distance = grid[self.Position.Z * map.Width + self.Position.X] - 1;
+            var next = distance > 0 ? NextCell(self.Layer, self.Position, grid, distance) : self.Position;
+            buffer[count++] = new(i, task.Kind == "bonus", distance, next);
         }
-        if (target == null) return blocked == null ? Stay("hold", "no-task") : Stay("hold", "unreachable", blocked);
-        if (best == 0) return Stay("hold", "at-known", target);
+        return buffer.AsSpan(0, count);
+    }
+
+    private Cell NextCell(string layer, Cell position, int[] grid, int distance)
+    {
         foreach (var (dx, dz) in Directions)
         {
-            var p = FieldDomain.At(map, regions, self.Layer, self.Position.X + dx, self.Position.Z + dz, self.Position.Y);
-            if (!FieldDomain.Contains(map, regions, self.Layer, p) || Distance(self.Layer, p, target.Task) != best - 1)
-                continue;
-            return self with { Position = p, Mode = "move", Reason = "toward-known",
-                TargetId = target.Task.Id, NoticeId = target.Id };
+            int x = position.X + dx, z = position.Z + dz;
+            // Positive grid entries include the goal, so the next entry equals the remaining distance.
+            if (!FieldDomain.InBounds(map, x, z) || grid[z * map.Width + x] != distance) continue;
+            var next = FieldDomain.At(map, regions, layer, x, z, position.Y);
+            if (FieldDomain.Contains(map, regions, layer, next)) return next;
         }
         throw new InvalidOperationException("No valid step along a reachable route.");
     }
 
-    public int Distance(string layer, Cell position, FieldTask task)
+    public int Distance(string layer, Cell position, FieldTask task) =>
+        DistancesTo(layer, task)[position.Z * map.Width + position.X] - 1;
+
+    private int[] DistancesTo(string layer, FieldTask task)
     {
         var key = (layer, task.X, task.Z);
         if (!distances.TryGetValue(key, out var grid))
@@ -54,7 +55,7 @@ internal sealed class SurveyRoutes(FieldMap map, Regions regions)
             grid = Build(layer, task.X, task.Z);
             distances.Add(key, grid);
         }
-        return grid[position.Z * map.Width + position.X] - 1;
+        return grid;
     }
 
     private int[] Build(string layer, int x, int z)

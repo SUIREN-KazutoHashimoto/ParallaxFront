@@ -108,7 +108,7 @@ internal partial class FieldDesk : Control
     {
         var light = scenario.Environment;
         var kind = scenario.Generation.Preset switch { "sea" => "海上", "ground" => "地上", _ => "統合" };
-        heading.Text = heading.TooltipText = name;
+        heading.Text = heading.TooltipText = name == "exercise" && content.Lock.Packs.Any(p => p.Id == "pf.exercise") ? "海峡合同演習" : name;
         mapConditions.Text = $"{kind}    /    {light.Hour:00}:00   {Weather(light)}";
     }
 
@@ -213,6 +213,8 @@ internal partial class FieldDesk : Control
         }
     }
 
+    private bool ExerciseMap => Draft.ScenarioId == "exercise" && content.Lock.Packs.Any(p => p.Id == "pf.exercise");
+
     private void Prepare(FieldContent candidate, bool reset = false)
     {
         var preview = new FieldSession(candidate);
@@ -229,9 +231,11 @@ internal partial class FieldDesk : Control
         selected = Draft.Roster[0].Id;
         selectedIndex = 0;
         perspective = Perspective.All;
-        board.Configure(Draft, reset);
+        board.Configure(FieldStage.From(Draft), reset);
         BuildSetup();
         Refresh();
+        if (reset && ExerciseMap)
+            board.Visit(true);
     }
 
     private void Select(string id)

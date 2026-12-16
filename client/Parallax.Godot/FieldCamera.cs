@@ -246,7 +246,7 @@ internal sealed class FieldCamera(Camera3D lens)
         Track(position);
     }
 
-    public void Visit(Transform3D body, string layer, bool follow)
+    public void Visit(Transform3D body, string layer, bool follow, string? shape = null)
     {
         path = null;
         inputVelocity = default;
@@ -257,6 +257,26 @@ internal sealed class FieldCamera(Camera3D lens)
         distance = layer switch { "air" or "surface" => 16f, "underwater" => 6.4f, _ => 10.5f };
         yaw = 1.00f;
         pitch = layer switch { "air" => -.32f, "underwater" => -.035f, "surface" => -.19f, _ => -.11f };
+        if (shape is "infantry" or "tank" or "carrier" or "jet" or "ship")
+        {
+            var (lift, offset, fov) = shape switch
+            {
+                "infantry" => (.92f, new Vector3(2.56f, 1.38f, 2.32f), 42f),
+                "tank" => (1.45f, new Vector3(7.5f, 2.85f, 9.1f), 40f),
+                "carrier" => (1.39f, new Vector3(6.5f, 2.6f, 8.7f), 40f),
+                "jet" => (.54f, new Vector3(9.4f, 5.3f, 13.6f), 42f),
+                _ => (3.95f, new Vector3(19, 8.6f, 27), 42f)
+            };
+            followLift = lift;
+            lens.Fov = fov;
+            Vector3 front = (body.Basis.X with { Y = 0 }).Normalized();
+            Vector3 horizontal = front * offset.X + front.Cross(Vector3.Up) * offset.Z;
+            yaw = Mathf.Atan2(-horizontal.X, horizontal.Z);
+            distance = (offset - Vector3.Up * lift).Length();
+            pitch = Mathf.Asin((lift - offset.Y) / distance);
+            Frame(body.Origin + Vector3.Up * lift);
+            return;
+        }
         var anchor = body.Origin + Vector3.Up * followLift;
         if (layer == "ground")
         {

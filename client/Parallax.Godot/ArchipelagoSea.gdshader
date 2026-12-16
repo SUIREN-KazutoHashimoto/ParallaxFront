@@ -7,6 +7,7 @@ uniform vec3 coast_uv;
 uniform float sea_level;
 uniform float display_time;
 uniform float daylight;
+uniform bool temperate = false;
 uniform float wind;
 uniform vec3 sun_dir;
 
@@ -91,8 +92,13 @@ void fragment() {
     float depth = max(0., water_depth);
     float shelf = smoothstep(.2, 8.5, depth * (.75 + .5 * trough));
     vec3 lagoon = mix(vec3(.145, .66, .60), vec3(.025, .292, .43), shelf);
+    if (temperate) lagoon = mix(vec3(.121, .348, .317), vec3(.052, .158, .203), shelf);
     vec3 body = lagoon * (.76 + .33 * trough + .15 * drift + (.15 - .13 * far_water) * (surge - .5));
     vec3 skyline = mix(vec3(.46, .67, .81), vec3(.49, .57, .62), wind);
+    if (temperate) {
+        skyline = mix(vec3(.31, .403, .47), vec3(.33, .38, .411), wind);
+        grazing *= .8 + .3 * surge;
+    }
     body = mix(body, skyline, grazing * .74);
     body = mix(body, vec3(.185,.295,.345) * (.83 + .43 * chop), shower * .57);
     // A broken, moving foam line follows the true intersection with the sand.

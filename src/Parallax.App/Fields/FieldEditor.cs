@@ -138,8 +138,23 @@ public sealed class FieldEditor
         return touched;
     }
 
-    public void PutUnit(FieldUnit unit) =>
-        Apply("駒", Draft with { Roster = Put(Draft.Roster, unit, x => x.Id) });
+    public void PutUnit(FieldUnit unit, UnitType? definition = null)
+    {
+        var catalog = Draft.UnitCatalog;
+        if (definition != null && definition.Id == unit.Type && !catalog.Any(t => t.Id == unit.Type))
+            catalog = catalog.Add(definition);
+        var candidate = Draft with { UnitCatalog = catalog, Roster = Put(Draft.Roster, unit, x => x.Id) };
+        FieldValidator.ValidateShape(candidate);
+        var team = Draft.Teams.FirstOrDefault(t => t.Id == unit.Team);
+        if (team != null)
+        {
+            int used = FieldGear.Spent(candidate, team.Id), limit = FieldGear.Budget(team);
+            // A draft can be over budget after the limit is reduced. Allow reductions to repair it.
+            if (used > limit && used > FieldGear.Spent(Draft, team.Id))
+                throw new ValidationError("BUDGET", $"陣営 {team.Id} の予算を {used - limit} 超えます（{used} / {limit}）", "$.roster");
+        }
+        Apply("駒", candidate);
+    }
 
     public void PutTeam(FieldTeam team) =>
         Apply("陣営", Draft with { Teams = Put(Draft.Teams, team, x => x.Id) });

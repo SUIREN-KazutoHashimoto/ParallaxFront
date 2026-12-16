@@ -9,6 +9,8 @@ namespace Parallax.Client;
 internal partial class FieldDesk
 {
     private int indexEntity;
+    private UnitType[] editCatalog = [];
+    private UnitType[]? additionalTypes;
     private bool slotMode;
     private OptionButton entity = null!, teamSelect = null!, kindSelect = null!, levelSelect = null!,
         assignment = null!, phasePlan = null!;
@@ -142,7 +144,7 @@ internal partial class FieldDesk
 
     private void SuggestedHeight()
     {
-        string layer = slotMode ? Layers[kindSelect.Selected] : Editing.UnitCatalog[kindSelect.Selected].Layer;
+        string layer = slotMode ? Layers[kindSelect.Selected] : editCatalog[kindSelect.Selected].Layer;
         settings["alt"].Text = FieldDomain.At(Editing.Map, Editing.Regions, layer, editX, editZ).Y.ToString();
     }
 
@@ -151,6 +153,15 @@ internal partial class FieldDesk
         editorTip.Text = "Shift ＋ クリックで既存の対象を選択できます。\n複製は新しい位置を指定してから実行してください。";
         var id = slotMode ? PickEntity("slot", Editing.Slots.Select(s => s.Id)) : PickEntity("unit", Editing.Roster.Select(u => u.Id));
         var u = CurrentUnit();
+        // New built-ins become part of the saved catalog only on an actual addition or change.
+        // Preserve mod-owned IDs and the exact bytes of untouched legacy drafts.
+        editCatalog = Editing.UnitCatalog.ToArray();
+        if (!slotMode && editCatalog.Length < 128 && source.Lock.Packs.All(p => p.Id is "pf.base" or "pf.survey" or "pf.exercise"))
+        {
+            additionalTypes ??= library.BuiltIn("exercise").Draft.UnitCatalog.Where(t => t.NameKey.StartsWith("pf.exercise:", StringComparison.Ordinal)).ToArray();
+            editCatalog = [.. editCatalog.Concat(additionalTypes.Where(t => !Editing.UnitCatalog.Any(e => e.Id == t.Id))).Take(128)];
+        }
+        var equipment = u?.Equipment;
         var slot = slotMode && indexEntity >= 0 ? Editing.Slots[indexEntity] : null;
         string? team = slot?.Team ?? u?.Team;
         int i = Array.FindIndex(Editing.Teams.ToArray(), t => t.Id == team);
@@ -158,7 +169,7 @@ internal partial class FieldDesk
         Text(body, slotMode ? "層" : "種類", 145, 110, 146, 26, 14, Muted, Bold);
         teamSelect = Option(body, 0, 141, 135, 41, Editing.Teams.Select(t => t.Name), Math.Max(i, 0));
         kindSelect = slotMode ? Option(body, 145, 141, 175, 41, Layers.Select(FieldBoard.LayerName), Math.Max(0, Array.IndexOf(Layers, slot?.Layer)))
-            : Option(body, 145, 141, 175, 41, Editing.UnitCatalog.Select(t => source.NameOf(t)),
+            : Option(body, 145, 141, 175, 41, editCatalog.Select(t => source.NameOf(t)),
                 Math.Max(0, Array.FindIndex(Editing.UnitCatalog.ToArray(), t => t.Id == u?.Type)));
         Field(body, "高さ Y", "alt", u?.Position.Y ?? slot?.Position.Y ?? 0, 193, 0, 99);
         if (id == null) SuggestedHeight();
@@ -182,8 +193,12 @@ internal partial class FieldDesk
         {
             var owner = Editing.Teams[teamSelect.Selected].Id;
             if (slotMode) work!.PutSlot(new(key, owner, Layers[kindSelect.Selected], Location()));
-            else work!.PutUnit(new(key, owner, Editing.UnitCatalog[kindSelect.Selected].Id, Location(), pinned,
-                Value("delay", 0, 36000), Value("ready", 0, 36000)));
+            else
+            {
+                var type = editCatalog[kindSelect.Selected];
+                work!.PutUnit(new(key, owner, type.Id, Location(), pinned,
+                    Value("delay", 0, 36000), Value("ready", 0, 36000), equipment), type);
+            }
         }, 337);
         duplicate = Button(body, "駒を複製", 0, 398, 132, 43, () => Change(() =>
         {
@@ -193,7 +208,29 @@ internal partial class FieldDesk
         duplicate.Disabled = slotMode || id == null;
         toggleSlot = Button(body, slotMode ? "駒の編集へ" : "配置候補を編集", 141, 398, 179, 43,
             () => { slotMode = !slotMode; indexEntity = -1; EditorTab(1); }, 15);
-        Text(body, slotMode ? "候補は自動配置で参照されます。" : "遅延と始動は 10 tick で 1 秒です。", 0, 458, 320, 37, 14, Muted);
+        if (slotMode)
+        {
+            Text(body, "候補は自動配置で参照されます。", 0, 458, 320, 37, 14, Muted);
+            return;
+        }
+        editorTip.Text = "装備を選んだ後、追加または変更を適用してください。\n遅延と始動は 10 tick で 1 秒です。複製は保存済みの装備を使います。";
+        var cost = Text(body, "", 140, 451, 180, 61, 14, Mint, Bold);
+        FieldTeam Team() => Editing.Teams[teamSelect.Selected];
+        UnitType Kind() => editCatalog[kindSelect.Selected];
+        int Others() => Without(Editing, Team(), u);
+        void Cost()
+        {
+            int unit = FieldGear.BaseCost(Kind().ShapeId) + FieldGear.Cost(equipment ?? FieldGear.Default);
+            int spent = Others() + unit, limit = FieldGear.Budget(Team());
+            cost.Text = $"この駒   {unit} 点\n計 {spent} / {limit}";
+            Tint(cost, spent > limit ? Red : Mint);
+        }
+        kindSelect.ItemSelected += _ => Cost();
+        teamSelect.ItemSelected += _ => Cost();
+        Cost();
+        equipmentButton = Button(body, "装備を選択", 0, 457, 132, 43, () =>
+            EquipmentDialog(entityId.Text, source.NameOf(Kind()), Kind(), Team(), Others(), equipment ?? FieldGear.Default,
+                (gear, _) => { equipment = gear; Cost(); }, false), 15);
     }
 
     private void TaskTools()
@@ -228,7 +265,12 @@ internal partial class FieldDesk
         Text(body, "作戦時の入力", 0, 318, 130, 42, 15, Muted, Bold);
         phasePlan = Option(body, 125, 318, 195, 42, ["方針維持", "手動", "ローカル LLM"],
             Math.Max(0, Array.IndexOf(Plans, t?.Phase)));
+        int used = id == null ? 0 : FieldGear.Spent(Editing, id);
+        Text(body, $"予算   使用 {used} 点", 0, 376, 174, 40, 14, Mint, Bold);
+        settings["budget"] = Plain(body, 179, 376, 141, 40,
+            (t == null ? FieldGear.StandardBudget : FieldGear.Budget(t)).ToString(), 7);
         Actions(id, key => work!.PutTeam(new(key, teamDisplay.Text.Trim(), accent.Text,
-            assignment.Selected == 0 ? "manual" : "localLlm", Plans[phasePlan.Selected])), 398);
+            assignment.Selected == 0 ? "manual" : "localLlm", Plans[phasePlan.Selected],
+            Value("budget", 0, FieldGear.MaxBudget))), 440);
     }
 }

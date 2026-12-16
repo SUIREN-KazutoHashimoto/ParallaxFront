@@ -33,11 +33,11 @@ internal static partial class CoastSettlements
     private readonly record struct Lot(Vector2I Key, float Floor, float Rank);
     private readonly record struct Landing(Vector2I Key, Vector2I Outward, float Rank);
 
-    public static void Build(Node3D parent, Archipelago terrain, FieldScenario s, TerrainFinish ground)
+    public static void Build(Node3D parent, Archipelago terrain, FieldTerrain s, TerrainFinish ground)
     {
         var map = s.Map;
         if (!map.Land.Contains(true)) return;
-        var rng = new Random(s.Generation.Seed ^ 0x526f6164);
+        var rng = new Random(s.Seed ^ 0x526f6164);
         var area = new Clearings();
         Reservations.AddOrUpdate(terrain, area);
         var builder = new Builder(terrain, rng);

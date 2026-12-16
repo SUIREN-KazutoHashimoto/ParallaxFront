@@ -9,7 +9,7 @@ internal partial class FieldBoard
     public (int X, int Z)? CursorCell { get; set; }
     public HashSet<(int X, int Z)> BrushPath { get; } = [];
     public string Mask { get; set; } = "";
-    public FieldScenario? Editing { get; set; }
+    public EditOverlay? Editing { get; set; }
     public bool ShowGrid { get; set; } = true;
 
     private Vector2 Corner(int x, int z)

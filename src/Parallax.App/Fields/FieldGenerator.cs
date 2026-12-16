@@ -20,6 +20,10 @@ public static class FieldGenerator
         new("B", "陣営 B", "#E28624", "manual", "keep")
     ];
 
+    // The initial scale is set when a new board is generated. Adding units never increases a budget.
+    private static ImmutableArray<FieldTeam> BudgetedTeams(int count) =>
+        [.. Teams.Select(t => t with { Budget = Math.Max(FieldGear.StandardBudget, count * 80) })];
+
     public static MapPreset Default(string preset, int seed = 42)
     {
         if (seed < 0) throw new ValidationError("SEED", "Expected a non-negative terrain seed.");
@@ -45,7 +49,7 @@ public static class FieldGenerator
         var map = new FieldMap(width, depth, 0, [.. Enumerable.Repeat(1, count)], full);
         var preset = new MapPreset("integrated", width, depth, 100, 2, 0, FieldScenario.Generator);
         return new(2, "untitled", FieldScenario.Rule, FieldScenario.Generator, preset, 42, 60,
-            map, new(full, full, 32, true, true), Teams, Catalog, [], [], [], StandardScoring, new(12, "clear"), []);
+            map, new(full, full, 32, true, true), BudgetedTeams(0), Catalog, [], [], [], StandardScoring, new(12, "clear"), []);
     }
 
     public static FieldScenario Generate(MapPreset spec, int countPerTeam = 4, int matchSeed = 42)
@@ -151,7 +155,7 @@ public static class FieldGenerator
 
         var lighting = new Lighting(8 + setup.Next(10), (matchSeed % 3) switch { 1 => "haze", 2 => "rain", _ => "clear" });
         return new(2, $"{spec.Preset}-{spec.Seed}", FieldScenario.Rule, FieldScenario.Generator,
-            spec, matchSeed, 60, map, regions, Teams, Catalog, units.ToImmutable(), slots.ToImmutable(),
+            spec, matchSeed, 60, map, regions, BudgetedTeams(countPerTeam), Catalog, units.ToImmutable(), slots.ToImmutable(),
             tasks.ToImmutable(), StandardScoring, lighting, []);
     }
 

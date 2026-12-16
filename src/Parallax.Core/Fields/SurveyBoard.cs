@@ -7,6 +7,10 @@ public static class SurveyBoard
 {
     public static SurveyFrame Initial(FieldScenario scenario)
     {
+        if (scenario.Roster.Any(u => u.Equipment != null && !FieldGear.Valid(u.Equipment)) ||
+            scenario.Teams.Any(t => FieldGear.Budget(t) is < 0 or > FieldGear.MaxBudget ||
+                FieldGear.Spent(scenario, t.Id) > FieldGear.Budget(t)))
+            throw new ArgumentException("Invalid equipment or team budget.", nameof(scenario));
         var catalog = scenario.UnitCatalog.ToDictionary(t => t.Id, StringComparer.Ordinal);
         var units = scenario.Roster.OrderBy(u => u.Id, StringComparer.Ordinal).Select(u =>
         {
@@ -72,7 +76,8 @@ public static class SurveyBoard
             string id = kind + ":" + task.Id;
             events.Add(new(tick, sequence++, kind, TaskId: task.Id, NoticeId: id));
             foreach (var unit in units)
-                published.Add(new(id, unit.Id, task, kind, tick, tick + roster[unit.Id].DelayTicks));
+                if (FieldGear.DeliveryDelay(roster[unit.Id], task.Kind) is int delay)
+                    published.Add(new(id, unit.Id, task, kind, tick, tick + delay));
         }
 
         private void Deliver()
@@ -98,6 +103,7 @@ public static class SurveyBoard
                     known[n.Task.Id] = n;
                     events.Add(new(tick, sequence++, "received", unit.Id, unit.Team, n.Task.Id, n.Id, After: n.Kind));
                     if (n.Kind == "open" && (n.Task.Layer == unit.Layer || n.Task.Layer == "any") &&
+                        FieldGear.HasChart(roster[unit.Id]) &&
                         routes.Distance(unit.Layer, unit.Position, n.Task) < 0)
                         events.Add(new(tick, sequence++, "unreachable", unit.Id, unit.Team, n.Task.Id, n.Id));
                 }
@@ -114,14 +120,41 @@ public static class SurveyBoard
             for (int i = 0; i < units.Length; i++)
             {
                 var unit = units[i];
-                int first = Math.Max(1, roster[unit.Id].ReadyTick);
-                int interval = catalog[unit.Type].StepTicks;
-                var next = routes.Decide(unit, teams[unit.Team].Policy, tick, first, interval);
+                var next = AdvanceUnit(unit, roster[unit.Id], catalog[unit.Type].StepTicks);
                 if (next.Mode != unit.Mode || next.Reason != unit.Reason || next.NoticeId != unit.NoticeId)
                     events.Add(new(tick, sequence++, next.Reason, unit.Id, unit.Team, next.TargetId, next.NoticeId,
                         unit.Mode, next.Mode));
                 units[i] = next;
             }
+        }
+
+        private SurveyUnit AdvanceUnit(SurveyUnit unit, FieldUnit settings, int interval)
+        {
+            int first = Math.Max(1, settings.ReadyTick);
+            if (tick < first)
+                return unit with { Mode = "ready", Reason = "not-ready", TargetId = null, NoticeId = null };
+            // Delivery can change Known between action ticks. Keep the last decision until the next one.
+            if ((tick - first) % interval != 0) return unit;
+            if (!FieldGear.HasChart(settings))
+                return unit with { Mode = "hold", Reason = "no-chart", TargetId = null, NoticeId = null };
+
+            var choices = routes.ChoicesFor(unit, tick);
+            var chosen = UnitDecision.Decide(choices, teams[unit.Team].Policy == "bonus");
+            var notice = chosen is { } action ? unit.Known[action.NoticeIndex] : null;
+            return unit with
+            {
+                Position = chosen?.Next ?? unit.Position,
+                Mode = chosen is { Distance: > 0 } ? "move" : "hold",
+                Reason = chosen switch
+                {
+                    null => "no-task",
+                    { Distance: < 0 } => "unreachable",
+                    { Distance: 0 } => "at-known",
+                    _ => "toward-known"
+                },
+                TargetId = notice?.Task.Id,
+                NoticeId = notice?.Id
+            };
         }
 
         private void Score()

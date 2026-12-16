@@ -488,14 +488,14 @@ internal partial class FieldBoard
                 "Farthest diagonal stays in range on a 128 by 128 map");
 
             var flat = new FieldMap(12, 12, -48, [.. Enumerable.Repeat(64, 144)], [.. Enumerable.Repeat(true, 144)]);
-            var plateau = new Archipelago(original with { Map = flat });
+            var plateau = new Archipelago(FieldTerrain.From(original) with { Map = flat });
             test.Setup(plateau, true);
             foreach (int x in new[] { 0, 11 })
             foreach (int z in new[] { 0, 11 })
                 check(probe.IsPositionInFrustum(plateau.At(new(x, 64, z))),
                     $"Plateau corner {x},{z} fits when land lies far above the water");
 
-            var cliff = new Archipelago(original with
+            var cliff = new Archipelago(FieldTerrain.From(original) with
             {
                 Map = flat with { Heights = flat.Heights.SetItem(0, -64), Land = flat.Land.SetItem(0, false) }
             });
@@ -520,8 +520,8 @@ internal partial class FieldBoard
     internal void BeginAudio() => RenderAudio(Audio);
     internal bool AudioActive => Audio.IsPlaying;
     internal int Headlights => headlights.Count(l => l.Visible);
-    internal float Wash(string id) => actors[id].Model.Visible ?
-        actors[id].Effect!.GetShaderParameter("drive").AsSingle() : 0;
+    internal float Wash(string id) => actors.TryGetValue(id, out var actor) && actor.Model.Visible ?
+        actor.Effect!.GetShaderParameter("drive").AsSingle() : 0;
     internal bool HasWake(string id) => Wash(id) > .1f;
     internal float WheelGap(string id)
     {

@@ -13,6 +13,7 @@ public sealed record SurveyView(long Tick, ImmutableArray<SurveyUnit> Units, Imm
 {
     // Parallel to the projected Units. Editor previews without a history use the initial heading.
     [JsonIgnore] public ImmutableArray<SurveyHeading> Headings { get; internal init; } = [];
+    [JsonIgnore] public ImmutableArray<GearNode> Equipment { get; init; } = [];
 }
 
 public sealed partial class FieldSession
@@ -22,6 +23,7 @@ public sealed partial class FieldSession
     private readonly List<FieldCheckpoint> checkpoints = [];
     private readonly Dictionary<long, ImmutableArray<SurveyHeading>> headingSnapshots = [];
     private ImmutableArray<SurveyHeading> headings;
+    private readonly ImmutableArray<GearNode> equipment;
     private long accumulator;
     public Guid Id { get; }
     public string? ModelId { get; }
@@ -51,7 +53,13 @@ public sealed partial class FieldSession
         Content = content;
         var initial = SurveyBoard.Initial(FieldValidator.Validate(Scenario));
         State = initial.State;
-        headings = [.. Enumerable.Repeat(SurveyHeading.East, State.Units.Length)];
+        // The exercise opens facing into the field. Only the unit's own public starting
+        // position is used, never the location of another participant or of a future task.
+        var shapes = Scenario.UnitCatalog.ToDictionary(t => t.Id, t => t.ShapeId, StringComparer.Ordinal);
+        headings = [.. State.Units.Select(u => u.Position.X >= Scenario.Map.Width / 2 &&
+            shapes[u.Type] is "infantry" or "tank" or "carrier" or "jet" or "ship" ? SurveyHeading.West : SurveyHeading.East)];
+        var loadouts = Scenario.Roster.ToDictionary(u => u.Id, FieldGear.Loadout, StringComparer.Ordinal);
+        equipment = [.. State.Units.Select(u => loadouts[u.Id])];
         Origin = origin;
         if (origin != null) RegisterChanges(origin);
         originalTimes = Scenario.PhaseTimesSeconds.Select(t => (long)t * FieldScenario.TickHz).ToHashSet();
@@ -70,6 +78,7 @@ public sealed partial class FieldSession
         originalTimes = finished.originalTimes;
         changes = finished.changes;
         Content = finished.Content;
+        equipment = finished.equipment;
         events = finished.events;
         checkpoints = finished.checkpoints;
         headingSnapshots = finished.headingSnapshots;
@@ -169,6 +178,7 @@ public sealed partial class FieldSession
         bool all = audience.Kind == Perspective.All;
         var units = State.Units;
         var visibleHeadings = headings;
+        var visibleGear = equipment;
         if (!all)
         {
             var visible = Enumerable.Range(0, State.Units.Length).Where(i => audience.Kind switch
@@ -179,6 +189,7 @@ public sealed partial class FieldSession
             }).ToArray();
             units = [.. visible.Select(i => State.Units[i])];
             visibleHeadings = [.. visible.Select(i => headings[i])];
+            visibleGear = [.. visible.Select(i => equipment[i])];
         }
         if (units.Length == 0) throw new ArgumentException("Unknown audience.", nameof(audience));
         var teams = all ? State.Teams : State.Teams.Where(t => t.Id == units[0].Team).ToImmutableArray();
@@ -194,6 +205,6 @@ public sealed partial class FieldSession
                 e.UnitId != null && ids.Contains(e.UnitId) && e.Reason != "point"))
             .Take(historyLimit).Reverse().Select((e, i) => all ? e : e with { Sequence = i }).ToImmutableArray();
         return new(Tick, units, teams, [.. open.OrderBy(t => t.Id, StringComparer.Ordinal)], history, Result)
-            { Headings = visibleHeadings };
+            { Headings = visibleHeadings, Equipment = visibleGear };
     }
 }

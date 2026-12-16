@@ -38,8 +38,14 @@ public static partial class FieldValidator
     {
         Require(IsId(t.Id) && IsKey(t.NameKey) && t.ColorKey == "team", "unitCatalog", "Invalid identifier, name key or color.");
         Require((t.Layer, t.ShapeId) is ("ground", "truck") or ("surface", "boat") or
-                ("underwater", "sub") or ("air", "vtol"), "unitCatalog", "Invalid layer or shape.");
-        Require(t.RuleId == "collect-v1" && t.StepTicks is >= 1 and <= 10, "unitCatalog", "Unsafe or invalid movement rule.");
+                ("underwater", "sub") or ("air", "vtol") or ("ground", "infantry" or "tank" or "carrier") or
+                ("air", "jet") or ("surface", "ship"), "unitCatalog", "Invalid layer or shape.");
+        int slowest = t.ShapeId switch
+        {
+            "infantry" => 60, "tank" or "ship" or "carrier" => 30, _ => 10
+        };
+        Require(t.RuleId == "collect-v1" && t.StepTicks >= 1 && t.StepTicks <= slowest,
+            "unitCatalog", "Unsafe or invalid movement rule.");
     }
 
     public static void ValidateScore(ScoreRule s)
@@ -78,6 +84,7 @@ public static partial class FieldValidator
         ValidateScore(s.ScoreRule);
         ValidateList(s.Teams, "teams", t => t.Id, t =>
         {
+            Require(t.Budget is null or >= 0 and <= FieldGear.MaxBudget, "teams", "Invalid team budget.", "BUDGET");
             Require(t.Name.Length is >= 1 and <= 48 && !t.Name.Any(char.IsControl) && IsColor(t.Color),
                 "teams", "Invalid team name or color.");
             Require(t.Placement is "manual" or "localLlm" && t.Phase is "keep" or "manual" or "localLlm", "teams", "Invalid controller.");
@@ -85,6 +92,7 @@ public static partial class FieldValidator
         ValidateList(s.UnitCatalog, "unitCatalog", t => t.Id, ValidateType);
         ValidateList(s.Roster, "roster", u => u.Id, u =>
         {
+            Require(u.Equipment == null || FieldGear.Valid(u.Equipment), "roster", "Invalid equipment or socket.", "EQUIPMENT");
             Require(IsId(u.Team) && IsId(u.Type), "roster", "Invalid team or type reference.");
             Require(u.DelayTicks is >= 0 and <= 36000 && u.ReadyTick is >= 0 and <= 36000, "roster", "Invalid delay.");
         });
@@ -139,6 +147,12 @@ public static partial class FieldValidator
                 Issue(at, "DOMAIN", $"{u.Id}　行動範囲または高さを確認してください");
             if (!occupied.Add(u.Position)) Issue(at, "OVERLAP", $"{u.Id}　別の駒と重なっています");
             if (u.ReadyTick > deadline) Issue(at, "TIME", $"{u.Id}　始動が制限時間を超えています");
+        }
+        foreach (var team in s.Teams)
+        {
+            int spent = FieldGear.Spent(s, team.Id);
+            int budget = FieldGear.Budget(team);
+            if (spent > budget) Issue("teams", "BUDGET", $"陣営 {team.Id}　予算を {spent - budget} 超過（{spent} / {budget}）");
         }
         occupied.Clear();
         for (int i = 0; i < s.Slots.Length; i++)

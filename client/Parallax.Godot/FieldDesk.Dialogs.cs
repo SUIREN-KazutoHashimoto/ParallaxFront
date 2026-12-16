@@ -67,7 +67,7 @@ internal partial class FieldDesk
             Text(p, Short(string.Join("  /  ", content.Lock.Packs.Select(k => $"{k.Id} {k.Version}")), 73),
                 28, 533, 735, 51, 15, Mint, Mono);
             foreach (var option in Presets)
-                Row("標準     pf.survey  /  " + option, () => Prepare(library.BuiltIn(option), true));
+                Row(option == "exercise" ? "合同演習     pf.exercise  /  exercise" : "標準     pf.survey  /  " + option, () => Prepare(library.BuiltIn(option), true));
         }
         foreach (string path in entries.Take(500))
         {
@@ -78,7 +78,7 @@ internal partial class FieldDesk
                     var replay = FieldRecording.Verify(path).Replay();
                     CloseDialog();
                     saved = path;
-                    board.Configure(replay.Scenario, true);
+                    board.Configure(FieldStage.From(replay.Scenario), true);
                     SwitchTo(replay);
                 });
             }

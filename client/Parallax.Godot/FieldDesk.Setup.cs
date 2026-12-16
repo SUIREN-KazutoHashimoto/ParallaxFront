@@ -11,11 +11,12 @@ namespace Parallax.Client;
 
 internal partial class FieldDesk
 {
-    private static readonly string[] Presets = ["ground", "sea", "integrated"];
+    private static readonly string[] Presets = ["ground", "sea", "integrated", "exercise"];
     private readonly List<Button> presets = [], rosterButtons = [];
     private readonly Dictionary<string, LineEdit> settings = new(StringComparer.Ordinal);
     private Label summary = null!, selection = null!, detail = null!, pageNumber = null!, conditions = null!;
-    private Button fixedUnit = null!;
+    private Button fixedUnit = null!, equipmentButton = null!;
+    private Label teamSpend = null!;
     private int rosterPage;
 
     private void BuildSetup()
@@ -25,7 +26,7 @@ internal partial class FieldDesk
         pages.Clear();
         title = Text(side, "広域マップ", 20, 12, 170, 44, 24, White, Bold);
         enterEditor = Button(side, "マップ編集", 204, 15, 136, 41, () => EnterEditor(content), 16);
-        string[] names = ["地形生成", "初期配置", "試合設定"];
+        string[] names = [ExerciseMap ? "演習" : "地形生成", "初期配置", "試合設定"];
         for (int n = 0; n < names.Length; n++)
         {
             int i = n;
@@ -84,16 +85,23 @@ internal partial class FieldDesk
     {
         var g = Draft.Generation;
         presets.Clear();
-        for (int n = 0; n < 3; n++)
+        bool exercise = ExerciseMap;
+        for (int n = 0; n < Presets.Length; n++)
         {
             int i = n;
-            var b = Button(body, new[] { "地上", "海上", "統合" }[i], i * 109, 9, 102, 41, () => Guard(() =>
+            var b = Button(body, new[] { "地上", "海上", "統合", "合同演習" }[i], i * 76, 9, i == 3 ? 92 : 70, 41, () => Guard(() =>
             {
-                if (Draft.Generation.Preset == Presets[i]) return;
-                Generate(Presets[i]);
-            }));
+                if (exercise && Presets[i] == "exercise") return;
+                if (exercise || Presets[i] == "exercise") Prepare(library.BuiltIn(Presets[i]), true);
+                else if (Draft.Generation.Preset != Presets[i]) Generate(Presets[i]);
+            }), 15);
             presets.Add(b);
-            Paint(b, g.Preset == Presets[i]);
+            Paint(b, (exercise ? "exercise" : g.Preset) == Presets[i]);
+        }
+        if (exercise)
+        {
+            ExerciseOverview();
+            return;
         }
         Field(body, "幅   /   セル", "width", g.Width, 68, 0, 154, 3);
         Field(body, "奥行き", "depth", g.Depth, 68, 166, 154, 3);
@@ -136,12 +144,14 @@ internal partial class FieldDesk
         Button(body, "‹", 0, 346, 60, 38, () => PageRoster(-1), 22);
         pageNumber = Text(body, "", 68, 346, 184, 38, 16, White, Mono, Center);
         Button(body, "›", 260, 346, 60, 38, () => PageRoster(1), 22);
-        fixedUnit = Button(body, "", 0, 399, 320, 42, () => Guard(() =>
+        fixedUnit = Button(body, "", 0, 399, 154, 42, () => Guard(() =>
         {
             var u = Draft.Roster[selectedIndex];
             Edit(Draft with { Roster = Draft.Roster.SetItem(selectedIndex, u with { Fixed = !u.Fixed }) });
         }), 15);
-        Text(body, "駒を選び、地図上で配置先をクリック。\n固定した駒は自動配置で移動しません。", 0, 455, 320, 79, 15, Muted);
+        equipmentButton = Button(body, "装備・予算", 164, 399, 156, 42, SetupEquipment, 15, true);
+        teamSpend = Text(body, "", 0, 450, 320, 34, 15, Mint, Bold);
+        Text(body, "地図をクリックして配置します。\n固定した駒は自動配置の対象外です。", 0, 482, 320, 57, 14, Muted);
         UpdatePlace();
     }
 
@@ -165,7 +175,10 @@ internal partial class FieldDesk
             b.Text = $"{Short(u.Id, 7)}   {Short(content.NameOf(type), 7)}   {u.Position.X}, {u.Position.Y}, {u.Position.Z}   {(u.Fixed ? "固定" : "")}";
             Paint(b, selected == u.Id);
         }
-        fixedUnit.Text = Draft.Roster[selectedIndex].Fixed ? "固定を解除する" : "この駒を固定する";
+        var current = Draft.Roster[selectedIndex];
+        var team = Draft.Teams.First(t => t.Id == current.Team);
+        fixedUnit.Text = current.Fixed ? "固定を解除" : "位置を固定";
+        teamSpend.Text = $"{Short(team.Name, 8)}    {FieldGear.Spent(Draft, team.Id)} / {FieldGear.Budget(team)} 点";
         pageNumber.Text = $"{rosterPage + 1} / {(Draft.Roster.Length + 7) / 8}";
     }
 
@@ -173,7 +186,7 @@ internal partial class FieldDesk
     {
         content = content.Edit(candidate);
         game = new FieldSession(content);
-        board.Configure(candidate, false);
+        board.Configure(FieldStage.From(candidate), false);
         Refresh();
     }
 
@@ -226,8 +239,8 @@ internal partial class FieldDesk
     private void RefreshSetup()
     {
         var u = Draft.Roster[selectedIndex];
-        var a = view.Units.Single(row => row.Id == u.Id);
-        selection.Text = $"{Short(selected, 11)}   /   {FieldBoard.LayerName(a.Layer)}";
+        var type = Draft.UnitCatalog.First(t => t.Id == u.Type);
+        selection.Text = $"{Short(selected, 8)}   /   {Short(content.NameOf(type), 8)}";
         Tint(selection, new Color(Draft.Teams.First(t => t.Id == u.Team).Color).Lightened(.43f));
         detail.Text = $"X {u.Position.X}   Y {u.Position.Y}   Z {u.Position.Z}";
         conditions.Text = $"{Draft.TimeLimitSeconds} 秒    /    {Draft.ScoreRule.Limit} 点先取    /    {Draft.Teams.Length} 陣営";

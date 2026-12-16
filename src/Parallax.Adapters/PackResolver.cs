@@ -12,7 +12,7 @@ public sealed record PackInfo(string Folder, string? Name, string? Version, stri
 
 /// <summary>
 /// An explicit root is a complete workspace (CLI and frozen recordings).
-/// Installed content always resolves pf.base in the application's read-only directory.
+/// Installed content resolves built-in packs in the application's read-only directory.
 /// </summary>
 public sealed partial class PackResolver : IContentSource
 {
@@ -42,7 +42,7 @@ public sealed partial class PackResolver : IContentSource
     internal static void CheckPublicationId(string id)
     {
         Require(Matches(id, 64, PackPattern), "ID", "Invalid pack ID.", "$.id");
-        Require(id is not (Base or Survey), "RESERVED", "A built-in ID is reserved.", "$.id");
+        Require(id is not (Base or Survey or Exercise), "RESERVED", "A built-in ID is reserved.", "$.id");
     }
 
     private static bool Matches(string text, int max, string regex) =>
@@ -99,6 +99,7 @@ public sealed partial class PackResolver : IContentSource
             {
                 yield return Inside(baseRoot, Base);
                 if (fields && Directory.Exists(Inside(baseRoot, Survey))) yield return Inside(baseRoot, Survey);
+                if (fields && Directory.Exists(Inside(baseRoot, Exercise))) yield return Inside(baseRoot, Exercise);
             }
             if (!Directory.Exists(root)) yield break;
             NoLinks(root);
@@ -121,9 +122,9 @@ public sealed partial class PackResolver : IContentSource
         }
     }
 
-    private const string Survey = "pf.survey";
+    private const string Survey = "pf.survey", Exercise = "pf.exercise";
     private string DirectoryFor(string id, bool fields) =>
-        Inside(id == Base || fields && id == Survey ? baseRoot :
+        Inside(id == Base || fields && id is (Survey or Exercise) ? baseRoot :
             fields && staged is { } candidate && candidate.Id == id ? candidate.Root : root, id);
     private sealed record Selection(ContentLock Lock, ImmutableDictionary<string, ImmutableArray<byte>> Files,
         ScenarioDraft? Draft, Palette Palette, FieldScenario? Field, FieldDefinitions? Definitions);

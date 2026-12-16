@@ -86,7 +86,8 @@
         "name": {"type": "string", "minLength": 1, "maxLength": 48, "not": {"pattern": "[\\u0000-\\u001f\\u007f-\\u009f]"}},
         "color": {"type": "string", "pattern": "^#[A-Fa-f0-9]{6}(?![\\s\\S])"},
         "placement": {"enum": ["manual", "localLlm"]},
-        "phase": {"enum": ["keep", "manual", "localLlm"]}
+        "phase": {"enum": ["keep", "manual", "localLlm"]},
+        "budget": {"type": ["integer", "null"], "minimum": 0, "maximum": 1000000, "default": 100000}
       }
     },
     "cell": {
@@ -107,7 +108,59 @@
         "position": {"$ref": "#/$defs/cell"},
         "fixed": {"type": "boolean"},
         "delayTicks": {"$ref": "#/$defs/tick"},
-        "readyTick": {"$ref": "#/$defs/tick", "default": 0}
+        "readyTick": {"$ref": "#/$defs/tick", "default": 0},
+        "equipment": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/rig"}]}
+      }
+    },
+    "rig": {
+      "type": "object", "additionalProperties": false, "required": ["part", "children"],
+      "properties": {
+        "part": {"const": "rig"},
+        "children": {
+          "type": "array", "maxItems": 3,
+          "items": {"oneOf": [{"$ref": "#/$defs/link"}, {"$ref": "#/$defs/chart"}, {"$ref": "#/$defs/trim"}]},
+          "allOf": [
+            {"contains": {"$ref": "#/$defs/link"}, "minContains": 0, "maxContains": 1},
+            {"contains": {"$ref": "#/$defs/chart"}, "minContains": 0, "maxContains": 1},
+            {"contains": {"$ref": "#/$defs/trim"}, "minContains": 0, "maxContains": 1}
+          ]
+        }
+      }
+    },
+    "link": {
+      "type": "object", "additionalProperties": false, "required": ["part", "children"],
+      "properties": {
+        "part": {"enum": ["radio", "courier"]},
+        "children": {
+          "type": "array", "maxItems": 1,
+          "items": {"$ref": "#/$defs/leaf", "properties": {"part": {"enum": ["all", "regular", "bonus"]}}}
+        }
+      }
+    },
+    "chart": {
+      "$ref": "#/$defs/leaf",
+      "properties": {"part": {"const": "chart"}}
+    },
+    "trim": {
+      "oneOf": [
+        {"$ref": "#/$defs/leaf", "properties": {"part": {"const": "stripe"}}},
+        {
+          "type": "object", "additionalProperties": false, "required": ["part", "children"],
+          "properties": {
+            "part": {"const": "pennant"},
+            "children": {
+              "type": "array", "maxItems": 1,
+              "items": {"$ref": "#/$defs/leaf", "properties": {"part": {"enum": ["sun", "wave"]}}}
+            }
+          }
+        }
+      ]
+    },
+    "leaf": {
+      "type": "object", "additionalProperties": false, "required": ["part", "children"],
+      "properties": {
+        "part": {"type": "string"},
+        "children": {"type": "array", "maxItems": 0}
       }
     },
     "slot": {

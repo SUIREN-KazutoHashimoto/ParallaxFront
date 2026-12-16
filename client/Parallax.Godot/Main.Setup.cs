@@ -209,9 +209,11 @@ public partial class Main
         var footer = setupFooter = Card(root, 24, 714, 1040, 162, Surface, Line);
         Text(footer, "勝利条件", 30, 18, 300, 32, 17, Mint, Bold);
         goal = Text(footer, "", 30, 57, 570, 38, 21, White, Bold);
-        Button(footer, "広域マップ   →", 605, 21, 170, 52, () => Guard(EnterFields), 17,
+        Button(footer, "合同演習   →", 605, 12, 170, 41, () => Guard(() => EnterFields("exercise")), 16, true,
+            tooltip: "海峡で9種類を観戦します。初期配置から装備と予算を変更できます");
+        Button(footer, "広域マップ", 605, 60, 170, 41, () => Guard(EnterFields), 16,
             tooltip: "陸と海を生成して観戦する");
-        Button(footer, "体験飛行", 605, 88, 170, 52, () => Guard(() =>
+        Button(footer, "体験飛行", 605, 108, 170, 41, () => Guard(() =>
         {
             EnterFields();
             fieldDesk!.StartFlight();

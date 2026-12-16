@@ -16,9 +16,10 @@ public sealed record Regions(ImmutableArray<bool> Ground, ImmutableArray<bool> A
     bool Surface, bool Underwater);
 public sealed record UnitType(string Id, string NameKey, string Layer, string ShapeId, string ColorKey,
     string RuleId, int StepTicks);
-public sealed record FieldTeam(string Id, string Name, string Color, string Placement, string Phase);
+public sealed record FieldTeam(string Id, string Name, string Color, string Placement, string Phase,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Budget = null);
 public sealed record FieldUnit(string Id, string Team, string Type, Cell Position, bool Fixed, int DelayTicks,
-    int ReadyTick = 0);
+    int ReadyTick = 0, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] GearNode? Equipment = null);
 public sealed record FieldSlot(string Id, string Team, string Layer, Cell Position);
 public sealed record FieldTask(string Id, string Kind, string Layer, int X, int Z, int OpensAt);
 public sealed record ScoreRule(int CollectPoints, int BonusPoints, int Limit, string Simultaneous);

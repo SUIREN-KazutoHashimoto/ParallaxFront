@@ -212,6 +212,11 @@ def smoke_linux(app, logs):
     run("series", sys.executable, "-B", ROOT / "tools/accept-series.py", "--cli", cli, "--out", series)
     runs = json.loads((series / "report.json").read_bytes())
     require(runs["passed"] and any(c.get("statesMatched") is True for c in runs["checks"]), "Series check failed")
+    exercise = logs / "accept-exercise"
+    run("exercise", sys.executable, "-B", ROOT / "tools/accept-exercise.py", "--cli", cli, "--out", exercise)
+    refit = json.loads((exercise / "report.json").read_bytes())
+    require(refit["passed"] and len(refit["cases"]) == 6 and refit["overByOneRejected"]
+            and refit["equivalentRecordings"] and refit["equivalentBranches"], "Exercise check failed")
     # The oracle suite supplies external inputs. Check shipping defaults and the SDK example too.
     for profile, options in (("boundary", ()), ("late-bell", ("--root", app / "sdk/mods",
                                                               "--profile", app / "sdk/profiles/late-bell.json"))):
@@ -227,6 +232,8 @@ def smoke_linux(app, logs):
             "editorCommands": len(manual["commands"]), "planningChecks": len(placement["checks"]),
             "branchChecks": len(branch["checks"]), "branchStates": sum(c.get("states", 0) for c in branch["checks"]),
             "seriesChecks": len(runs["checks"]), "seriesStates": sum(c.get("replayStates", 0) for c in runs["checks"]),
+            "exerciseCommands": len(refit["commands"]), "exerciseMatches": len(refit["cases"]),
+            "exerciseStates": sum(c["states"] for c in refit["cases"].values()),
             "installedFilesUnchanged": True}
 
 

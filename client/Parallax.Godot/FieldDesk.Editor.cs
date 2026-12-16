@@ -174,14 +174,15 @@ internal partial class FieldDesk
         Paint(issues, work.CanPlay);
         issues.AddThemeColorOverride("font_color", work.CanPlay ? Mint : Red);
         applyEditor.Disabled = export.Disabled = !work.CanPlay;
-        board.Configure(s, reset);
-        board.Editing = s;
+        board.Configure(FieldStage.From(s), reset);
+        board.Editing = new(s.Regions, s.Slots);
         var types = s.UnitCatalog.ToDictionary(t => t.Id);
-        var pieces = s.Roster.Where(u => types.ContainsKey(u.Type) &&
-            FieldDomain.InBounds(s.Map, u.Position.X, u.Position.Z) && u.Position.Y is >= -64 and <= 128)
-            .Select(u => new SurveyUnit(u.Id, u.Team, u.Type, types[u.Type].Layer, u.Position, [], "ready", "start", null, null));
+        var visible = s.Roster.Where(u => types.ContainsKey(u.Type) &&
+            FieldDomain.InBounds(s.Map, u.Position.X, u.Position.Z) && u.Position.Y is >= -64 and <= 128).ToArray();
+        var pieces = visible.Select(u => new SurveyUnit(u.Id, u.Team, u.Type, types[u.Type].Layer, u.Position, [], "ready", "start", null, null));
         var goals = s.Tasks.Where(t => FieldDomain.InBounds(s.Map, t.X, t.Z));
-        var preview = new SurveyView(0, [.. pieces], [], [.. goals], [], null);
+        var preview = new SurveyView(0, [.. pieces], [], [.. goals], [], null)
+            { Equipment = [.. visible.Select(FieldGear.Loadout)] };
         board.Present(preview, editTab == 1 ? CurrentUnit()?.Id : null, 0);
         UpdateCell();
     }

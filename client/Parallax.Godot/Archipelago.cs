@@ -4,7 +4,7 @@ using Parallax.Core.Fields;
 namespace Parallax.Client;
 
 /// <summary>Visual relief, in metres. The simulation always uses the edited integer grid.</summary>
-internal sealed class Archipelago(FieldScenario s)
+internal sealed class Archipelago(FieldTerrain s)
 {
     public const float Spacing = 16f, Vertical = 1.35f;
     public bool Night => s.Environment.Hour is < 6 or >= 19;
@@ -15,7 +15,7 @@ internal sealed class Archipelago(FieldScenario s)
     public float Depth => s.Map.Depth * Spacing;
     public Vector3 At(Cell cell) => new(cell.X * Spacing, cell.Y * Vertical, cell.Z * Spacing);
     public ImageTexture Grain { get; } = NoiseMap();
-    private readonly Relief relief = new(s.Map, s.Generation.Seed);
+    private readonly Relief relief = new(s.Map, s.Seed);
     public float Height(float x, float z) => relief.Height(x, z);
     internal float Height(float x, float z, out Vector2 slope) => relief.Height(x, z, out slope);
 
@@ -64,7 +64,7 @@ internal sealed class Archipelago(FieldScenario s)
         Forest.PlantField(parent, this, s, ground);
         if (s.Map.Land.Contains(true))
             herbs = new GroundCover(parent, Height, (x, z, y) => y > Sea + .68f && x >= 0 && z >= 0 &&
-                x < Width && z < Depth && !CoastSettlements.Cleared(this, x, z), s.Generation.Seed);
+                x < Width && z < Depth && !CoastSettlements.Cleared(this, x, z), s.Seed);
     }
 
     private void AddRain(Node3D parent)
@@ -81,7 +81,7 @@ internal sealed class Archipelago(FieldScenario s)
             TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseCustomData = true,
             Mesh = new QuadMesh { Size = Vector2.One, Material = shader }, InstanceCount = count
         };
-        var rolls = new Random(s.Generation.Seed ^ 0x5eed9);
+        var rolls = new Random(s.Seed ^ 0x5eed9);
         for (int i = 0; i < count; i++)
         {
             mesh.SetInstanceTransform(i, Transform3D.Identity);
@@ -117,7 +117,9 @@ internal sealed class Archipelago(FieldScenario s)
         ocean.SetShaderParameter("wind", rain ? 1f : haze ? .19f : .33f);
         ocean.SetShaderParameter("daylight", light);
         ocean.SetShaderParameter("sun_dir", direction);
-        float mist = rain ? .00155f : haze ? .00108f : .00045f;
+        ocean.SetShaderParameter("temperate", s.Temperate);
+        islands.SetShaderParameter("temperate", s.Temperate);
+        float mist = rain ? .00155f : haze ? .00108f : s.Temperate ? .00072f : .00045f;
         var atmosphere = new WorldEnvironment
         {
             Environment = new Godot.Environment
@@ -126,7 +128,7 @@ internal sealed class Archipelago(FieldScenario s)
                 Sky = new Sky { SkyMaterial = sky, RadianceSize = Sky.RadianceSizeEnum.Size128 },
                 AmbientLightSource = Godot.Environment.AmbientSource.Color,
                 AmbientLightColor = new Color("809fd1").Lerp(new("d4e0ee"), light),
-                AmbientLightEnergy = .30f + .19f * light + .04f * cloud,
+                AmbientLightEnergy = .30f + (s.Temperate ? .114f : .19f) * light + .04f * cloud,
                 ReflectedLightSource = Godot.Environment.ReflectionSource.Sky,
                 FogEnabled = true,
                 FogLightColor = new Color("364865").Lerp(new Color("a8bed3")
@@ -136,7 +138,7 @@ internal sealed class Archipelago(FieldScenario s)
                 FogDensity = mist,
                 FogSkyAffect = .09f,
                 TonemapMode = Godot.Environment.ToneMapper.Filmic,
-                TonemapExposure = 1.09f
+                TonemapExposure = s.Temperate ? .94f : 1.09f
             }
         };
         // The mist layer has finite thickness. Looking down from high above it must not
@@ -162,7 +164,7 @@ internal sealed class Archipelago(FieldScenario s)
             DirectionalShadowMaxDistance = 255,
             DirectionalShadowFadeStart = .65f,
             DirectionalShadowMode = DirectionalLight3D.ShadowMode.Parallel2Splits,
-            DirectionalShadowSplit1 = .21f,
+            DirectionalShadowSplit1 = s.Temperate ? .13f : .21f,
             DirectionalShadowBlendSplits = true,
             ShadowBias = .065f, ShadowNormalBias = 1.1f
         };
