@@ -75,6 +75,10 @@ tick 10 に A が回答した後も B の回答待ちの間は時計が止まり
 
 [`DifferentClocksMatchWithoutSkippingAnySteps`](../tests/Parallax.Tests/SessionTests.cs) ／ [`DefaultRecipeAndGeneratedTerrainAgreeAcrossClocksAndSeek`](../tests/Parallax.Tests/Fields/FieldIntegrationTests.cs) ／ [`SeekFromPersistedDecisionsBeforeAndAfterNoticeDelivery`](../tests/Parallax.Tests/Fields/PhaseSessionTests.cs) ／ [accept-phases.py](../tools/accept-phases.py)
 
+P4-r3 では、再生時に直近の移動方向も確認しました。停止中の時刻に戻してから進める例と分岐した例を、順方向の再生と照合しました。画面での時刻指定では、空欄、負数、小数、整数の上限を超える値、試合終了後の時刻を拒否し、停止位置が変わらないことを確認しました。
+
+[`RewindThenStepMatchesForwardPlaybackEvenBetweenMovementTicks` と分岐の確認](../tests/Parallax.Tests/Fields/HeadingTests.cs) ／ [T pauses replay・Rewind into a stopped interval](../client/Parallax.Godot/FieldDesk.Checks.cs) ／ [Held climb and keyboard look agree at 2 and 10 fps](../client/Parallax.Godot/FieldDesk.CameraChecks.cs)
+
 ## MOD の切替・保護
 
 ### T10　R07　配色と終了時刻の切替
