@@ -35,6 +35,8 @@ public sealed partial class FieldSession
     {
         Id = id ?? Guid.NewGuid();
         Content = content;
+        if (Scenario.PhaseTimesSeconds.Length > 0 && Scenario.Teams.Any(t => t.Phase != "keep"))
+            throw new ValidationError("UNSUPPORTED", "Interactive phase playback requires P3.");
         var initial = SurveyBoard.Initial(FieldValidator.Validate(Scenario));
         State = initial.State;
         snapshots = [State];

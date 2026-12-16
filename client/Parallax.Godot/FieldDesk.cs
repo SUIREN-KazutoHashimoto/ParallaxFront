@@ -48,6 +48,8 @@ internal partial class FieldDesk : Control
         board.Initialize();
         board.CameraChanged += CameraInfo;
         board.Picked += Select;
+        board.Stroke += TraceStroke;
+        board.EndStroke += CommitStroke;
         board.GroundPicked += (x, z) => { if (setup && page == 1) Place(x, z); };
         GetWindow().FocusExited += board.EndLook;
         panels = Add(this, new Control { MouseFilter = MouseFilterEnum.Ignore }, 0, 0, 1440, 900);
@@ -123,7 +125,8 @@ internal partial class FieldDesk : Control
             Paint(overview, rig.Mode == CameraMode.Overview);
         }
         cameraStatus.Text = $"{(board.Underwater ? "SUB  " : "")}HDG {rig.Heading:000}°    AGL {rig.Height:0.0} m    ×{rig.ZoomLevel:0.0} ";
-        strip.Text = $"{heading.Text}     {score.Text}      T{game.Tick:0000}       {cameraStatus.Text}        WASD  移動    Q / E  上下    H  表示    Tab  戻る";
+        string time = EditingMap ? $"X {editX}   Z {editZ}" : $"T{game.Tick:0000}";
+        strip.Text = $"{heading.Text}     {score.Text}      {time}       {cameraStatus.Text}        WASD  移動    Q / E  上下    H  表示    Tab  戻る";
     }
 
     private void Expand(bool value, bool clean = false)
@@ -141,6 +144,7 @@ internal partial class FieldDesk : Control
 
     private void Back()
     {
+        if (EditingMap) { DiscardEditor(); return; }
         if (setup) { board.EndLook(); leave(); }
         else if (game.Result != null || game.IsReplay) Prepare(content);
         else
@@ -155,6 +159,7 @@ internal partial class FieldDesk : Control
     private void Prepare(FieldContent candidate, bool reset = false)
     {
         var preview = new FieldSession(candidate);
+        EndEditor();
         if (expanded) Expand(false);
         if (dialog != null) CloseDialog();
         setup = true;
@@ -173,15 +178,18 @@ internal partial class FieldDesk : Control
 
     private void Select(string id)
     {
+        if (EditingMap) return;
         int index = Draft.Roster.IndexOf(Draft.Roster.First(u => u.Id == id));
         if (index < 0) return;
         selected = id;
         selectedIndex = index;
+        if (setup && page == 1) rosterPage = index / 8;
         Refresh();
     }
 
     private void Cycle(int delta)
     {
+        if (EditingMap) { CycleEntity(delta); return; }
         int count = Draft.Roster.Length;
         int index = (selectedIndex + count + delta) % count;
         Select(Draft.Roster[index].Id);
@@ -227,6 +235,10 @@ internal partial class FieldDesk : Control
                 "DOMAIN" => "この層では移動できない場所です",
                 "OVERLAP" => "別の駒がいます。位置を変えてください",
                 "INPUT" => e.Message,
+                "CONTENT_CHANGED" => "作成元のパックが更新されています。元の版とデータを確認してください",
+                "PHASE_TIME" => "作戦時刻は正の整数を小さい順に指定してください",
+                "ID" => "ID は英字で始まる英数字・ハイフン・下線で入力してください",
+                "DUP_ID" => "この ID はすでに使われています",
                 _ => $"{e.Code}   {Short(e.PackId ?? "", 20)}  {Short(e.File ?? "", 27)}   {Short(e.JsonPath ?? "", 22)}  設定を確認してください"
             };
             Notify(reason, true);
@@ -256,6 +268,12 @@ internal partial class FieldDesk : Control
         if (GetViewport().GuiGetFocusOwner() is LineEdit)
         {
             if (key == Key.Escape) GetViewport().GuiReleaseFocus();
+            return;
+        }
+        if (EditingMap && pressed.CtrlPressed && key is Key.Z or Key.Y)
+        {
+            Change(key == Key.Y || pressed.ShiftPressed ? work!.Redo : work!.Undo);
+            GetViewport().SetInputAsHandled();
             return;
         }
         switch (key)

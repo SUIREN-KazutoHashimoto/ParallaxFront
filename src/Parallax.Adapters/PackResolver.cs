@@ -25,6 +25,7 @@ public sealed partial class PackResolver : IContentSource
 
     private readonly string root;
     private readonly string baseRoot;
+    private readonly (string Id, string Root)? staged;
 
     public PackResolver(string root, string? standardRoot = null)
     {
@@ -33,6 +34,16 @@ public sealed partial class PackResolver : IContentSource
     }
 
     public static Profile LoadProfile(string path) => JsonData.Read<Profile>(Read(path, ManifestLimit));
+
+    // Validate a new publication against installed dependencies, without installing it first.
+    internal PackResolver(string root, string standardRoot, string stagedId, string stagedRoot)
+        : this(root, standardRoot) => staged = (stagedId, stagedRoot);
+
+    internal static void CheckPublicationId(string id)
+    {
+        Require(Matches(id, 64, PackPattern), "ID", "Invalid pack ID.", "$.id");
+        Require(id is not (Base or Survey), "RESERVED", "A built-in ID is reserved.", "$.id");
+    }
 
     private static bool Matches(string text, int max, string regex) =>
         text.Length <= max && Regex.IsMatch(text, @"\A" + regex + @"\z", RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
@@ -112,9 +123,10 @@ public sealed partial class PackResolver : IContentSource
 
     private const string Survey = "pf.survey";
     private string DirectoryFor(string id, bool fields) =>
-        Inside(id == Base || fields && id == Survey ? baseRoot : root, id);
+        Inside(id == Base || fields && id == Survey ? baseRoot :
+            fields && staged is { } candidate && candidate.Id == id ? candidate.Root : root, id);
     private sealed record Selection(ContentLock Lock, ImmutableDictionary<string, ImmutableArray<byte>> Files,
-        ScenarioDraft? Draft, Palette Palette, FieldScenario? Field);
+        ScenarioDraft? Draft, Palette Palette, FieldScenario? Field, FieldDefinitions? Definitions);
 
 
     public MatchContent Resolve(Profile profile)
@@ -123,13 +135,13 @@ public sealed partial class PackResolver : IContentSource
         return new(config.Lock, config.Files, config.Draft!, config.Palette);
     }
 
-    public FieldContent ResolveField(Profile profile, FieldScenario? snapshot = null)
+    public FieldContent ResolveField(Profile profile, FieldScenario? snapshot = null, bool unfinished = false)
     {
-        var config = Load(profile, true, snapshot);
-        return new(config.Lock, config.Files, config.Field!, config.Palette);
+        var config = Load(profile, true, snapshot, unfinished);
+        return new(config.Lock, config.Files, config.Field!, config.Palette) { Locales = config.Definitions!.Locales };
     }
 
-    private Selection Load(Profile profile, bool fields, FieldScenario? snapshot = null)
+    private Selection Load(Profile profile, bool fields, FieldScenario? snapshot = null, bool unfinished = false)
     {
         Require(profile.ProfileVersion == 1, "VERSION", "Expected profile version 1.");
         CheckRefs(profile.Enabled, 1, MaxPacks);
@@ -239,7 +251,7 @@ public sealed partial class PackResolver : IContentSource
         }
         if (!fields && scenario == null || palette == null)
             throw new ValidationError("REFERENCE", "Select an enabled scenario and palette of the required type.");
-        var field = fields ? definitions!.Resolve(profile.Scenario, palette, snapshot) : null;
-        return new(new(1, locks.ToImmutable(), profile.Scenario, profile.Palette), files.ToImmutable(), scenario, palette, field);
+        var field = fields ? definitions!.Resolve(profile.Scenario, palette, snapshot, unfinished) : null;
+        return new(new(1, locks.ToImmutable(), profile.Scenario, profile.Palette), files.ToImmutable(), scenario, palette, field, definitions);
     }
 }

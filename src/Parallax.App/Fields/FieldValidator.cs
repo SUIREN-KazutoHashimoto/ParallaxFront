@@ -70,7 +70,7 @@ public static partial class FieldValidator
         Require(s.Environment.Hour is >= 0 and <= 23 && s.Environment.Weather is "clear" or "haze" or "rain",
             "environment", "Invalid hour or weather.");
         Require(s.TimeLimitSeconds is >= 1 and <= 3600, "timeLimitSeconds", "Expected 1 to 3600 seconds.");
-        Require(s.PhaseTimesSeconds.IsEmpty, "phaseTimesSeconds", "Phase input is disabled in this build.", "UNSUPPORTED");
+        Require(s.PhaseTimesSeconds.Length <= 3600, "phaseTimesSeconds", "Schedule is too large.", "SIZE");
         Require(s.Teams.Length is >= 1 and <= 8 && s.Roster.Length <= 1024 && s.Slots.Length <= 4096 &&
             s.Tasks.Length <= 128 && s.UnitCatalog.Length is >= 1 and <= 128, "roster", "Invalid list size.", "SIZE");
         // Bound the product as well as each list, so anonymous inputs cannot multiply unbounded work.
@@ -80,7 +80,7 @@ public static partial class FieldValidator
         {
             Require(t.Name.Length is >= 1 and <= 48 && !t.Name.Any(char.IsControl) && IsColor(t.Color),
                 "teams", "Invalid team name or color.");
-            Require(t.Placement is "manual" or "localLlm" && t.Phase == "keep", "teams", "Invalid controller.");
+            Require(t.Placement is "manual" or "localLlm" && t.Phase is "keep" or "manual" or "localLlm", "teams", "Invalid controller.");
         });
         ValidateList(s.UnitCatalog, "unitCatalog", t => t.Id, ValidateType);
         ValidateList(s.Roster, "roster", u => u.Id, u =>
@@ -114,6 +114,14 @@ public static partial class FieldValidator
         var issues = ImmutableArray.CreateBuilder<FieldIssue>();
         void Issue(string path, string code, string message) => issues.Add(new("$." + path, code, message));
         int deadline = s.TimeLimitSeconds * FieldScenario.TickHz;
+        int prior = 0;
+        for (int i = 0; i < s.PhaseTimesSeconds.Length; i++)
+        {
+            int at = s.PhaseTimesSeconds[i];
+            if (at <= prior || at > s.TimeLimitSeconds)
+                Issue($"phaseTimesSeconds[{i}]", "PHASE_TIME", "作戦時刻は制限時間内の正の整数を昇順で指定してください");
+            prior = at;
+        }
         var teams = s.Teams.Select(t => t.Id).ToHashSet(StringComparer.Ordinal);
         if (teams.Count < 2) Issue("teams", "TEAM", "陣営を2つ以上用意してください");
         foreach (var t in s.Teams)

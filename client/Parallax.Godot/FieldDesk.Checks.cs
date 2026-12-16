@@ -44,7 +44,7 @@ internal partial class FieldDesk
             for (int i = 0; i < 2; i++) await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
             using var image = GetViewport().GetTexture().GetImage();
             Require(image != null && !image.IsEmpty() && image.SavePng(Path.Combine(output, name + ".png")) == Error.Ok, name);
-            OutputFiles.WriteNew(Path.Combine(output, name + ".json"), JsonData.Write(view));
+            OutputFiles.WriteNew(Path.Combine(output, name + ".json"), EditingMap ? JsonData.Write(Editing) : JsonData.Write(view));
             GD.Print("Fields " + name);
         }
         try
@@ -168,6 +168,8 @@ internal partial class FieldDesk
             Require(simulation.Calls == 4 && saved != null && FieldRecording.Verify(saved).Result == game.Result,
                 "Automatic completion and replay with no further inference");
             simulatedModel = null;
+            Prepare(library.BuiltIn("integrated"));
+            await CheckEditor(Press, Require, Shot);
             OutputFiles.WriteNew(Path.Combine(output, "fields.json"), JsonData.Write(new
             {
                 build = Product.Build, passed = true, checks, game.Result, game.State.Teams

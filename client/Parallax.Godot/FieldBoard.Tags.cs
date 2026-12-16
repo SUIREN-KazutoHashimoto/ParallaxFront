@@ -10,7 +10,7 @@ internal partial class FieldBoard
     private static readonly Vector2[] Anchors = [new(21, -56), new(-116, -56), new(21, 21), new(-116, 21),
         new(41, -98), new(-154, -98), new(-136, 66), new(36, 66), new(-48, -134), new(-48, 101)];
     private static readonly Vector2 LabelSize = new(96, 30);
-    public Action? Overlay { get; set; }
+
 
     internal Vector2 Project(int x, int z)
     {
@@ -23,7 +23,7 @@ internal partial class FieldBoard
     {
         tags.Clear();
         if (terrain == null || Clean || view == null) return;
-        Overlay?.Invoke();
+        DrawEditor();
         if (!ShowTags) return;
 
         bool overview = Rig.Mode == CameraMode.Overview;

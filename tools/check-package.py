@@ -191,6 +191,14 @@ def smoke_linux(app, logs):
                                 app / f"sdk/profiles/{name}.json", "--out", recording))
         replay = json.loads(run(name + "-replay", cli, "field", "replay", recording, "--verify"))
         require(result["result"] == replay["result"] and replay["verified"], f"Bad shipped field sample: {name}")
+    editor = logs / "accept-editor"
+    run("editor", sys.executable, "-B", ROOT / "tools/accept-editor.py", "--cli", cli, "--out", editor)
+    manual = json.loads((editor / "report.json").read_bytes())
+    require(manual["passed"] and manual["sourcesUnchanged"] and manual["incompleteBlocked"], "Manual editor verification failed")
+    planning = logs / "accept-planning"
+    run("planning", sys.executable, "-B", ROOT / "tools/accept-planning.py", "--cli", cli, "--out", planning)
+    placement = json.loads((planning / "report.json").read_bytes())
+    require(placement["passed"] and placement["afterAcceptanceCalls"] == 0, "Planning boundary check failed")
     # The oracle suite supplies external inputs. Check shipping defaults and the SDK example too.
     for profile, options in (("boundary", ()), ("late-bell", ("--root", app / "sdk/mods",
                                                               "--profile", app / "sdk/profiles/late-bell.json"))):
@@ -201,7 +209,9 @@ def smoke_linux(app, logs):
         require(trace.read_bytes() == expected.read_bytes(), f"Incorrect shipped scenario: {profile}")
     require(original == {p: digest(app / p) for p in files(app)}, "Installed files changed while running")
     return {"headlessStartup": True, "build": build.group(1), "startupWarnings": startup.count("WARNING:"),
-            "verifiedStates": report["totalStates"], "surveyStates": survey["totalStates"], "installedFilesUnchanged": True}
+            "verifiedStates": report["totalStates"], "surveyStates": survey["totalStates"],
+            "editorCommands": len(manual["commands"]), "planningChecks": len(placement["checks"]),
+            "installedFilesUnchanged": True}
 
 
 def check(out, stage, logs, report):

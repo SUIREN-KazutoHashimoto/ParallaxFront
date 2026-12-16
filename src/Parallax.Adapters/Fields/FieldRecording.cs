@@ -107,7 +107,7 @@ public sealed class FieldRecording
     private static FieldSession VerifyContent(string directory)
     {
         var header = JsonData.Read<RecordingHeader>(ReadInside(directory, "match.json", DataLimit));
-        if (header.FormatVersion != 2 || header.Build != Product.Build || header.Ruleset != FieldScenario.Rule ||
+        if (header.FormatVersion != 2 || header.Build is not (Product.Build or Product.SurveyBuild) || header.Ruleset != FieldScenario.Rule ||
             header.MatchId == Guid.Empty || header.ParentId != null)
             throw new ReplayError("compatibility", Product.Build + "/" + FieldScenario.Rule, "unsupported");
 

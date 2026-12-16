@@ -1,13 +1,17 @@
 using System.Collections.Immutable;
+using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Parallax.App;
 using Parallax.App.Fields;
 using Parallax.Core.Fields;
 
 namespace Parallax.Adapters;
 
+internal sealed record FieldLocale(string Language, Dictionary<string, string> Strings);
+
 /// <summary>Reserved API 1 kinds are interpreted only in a survey catalog.</summary>
-internal sealed class FieldDefinitions
+internal sealed partial class FieldDefinitions
 {
     private readonly Dictionary<string, MapPreset> maps = new(StringComparer.Ordinal);
     private readonly Dictionary<string, UnitType> types = new(StringComparer.Ordinal);
@@ -15,7 +19,41 @@ internal sealed class FieldDefinitions
     private readonly Dictionary<string, FieldScenario> scenarios = new(StringComparer.Ordinal);
     private readonly List<(Manifest Pack, Entry Entry, string Key, FieldRecipe Recipe)> recipes = [];
 
-    public static bool Supports(string kind) => kind is "unit" or "mapPreset" or "scoreRule";
+    public static bool Supports(string kind) => kind is "unit" or "mapPreset" or "scoreRule" or "locale";
+
+    private readonly Dictionary<string, Dictionary<string, string>> localized = new(StringComparer.OrdinalIgnoreCase);
+
+    public ImmutableDictionary<string, ImmutableDictionary<string, string>> Locales =>
+        localized.ToImmutableDictionary(pair => pair.Key, pair => pair.Value.ToImmutableDictionary(StringComparer.Ordinal),
+            StringComparer.OrdinalIgnoreCase);
+
+    [GeneratedRegex(@"\A[a-z]{2,3}(?:-[A-Z][a-z]{3})?(?:-(?:[A-Z]{2}|[0-9]{3}))?\z", RegexOptions.CultureInvariant)]
+    private static partial Regex LanguageTag();
+
+    internal static void CheckText(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value) || value.EnumerateRunes().Take(97).Count() > 96 ||
+            value.Any(c => char.IsControl(c) || c is >= '\u2028' and <= '\u202e' or >= '\u2066' and <= '\u2069'))
+            throw new ValidationError("BAD_SHAPE", "Expected one line of 1–96 printable characters.", "$.strings");
+    }
+
+    private void AddLocale(Manifest pack, FieldLocale data)
+    {
+        if (!LanguageTag().IsMatch(data.Language))
+            throw new ValidationError("BAD_SHAPE", "Invalid language tag.", "$.language");
+        if (data.Strings.Count is < 1 or > 256)
+            throw new ValidationError("SIZE", "Expected 1–256 text entries.", "$.strings");
+        if (!localized.TryGetValue(data.Language, out var entries))
+            localized[data.Language] = entries = new(StringComparer.Ordinal);
+        foreach (var (key, text) in data.Strings)
+        {
+            if (!FieldValidator.IsKey(key) || !key.StartsWith(pack.Id + ":", StringComparison.Ordinal))
+                throw new ValidationError("REFERENCE", "Translations must belong to this pack.", "$.strings");
+            CheckText(text);
+            if (!entries.TryAdd(key, text))
+                throw new ValidationError("DUP_ID", "Duplicate translation in this language.", "$.strings");
+        }
+    }
 
     private static void Ref(Manifest pack, string key)
     {
@@ -30,6 +68,9 @@ internal sealed class FieldDefinitions
     {
         switch (entry.Kind)
         {
+            case "locale":
+                AddLocale(pack, JsonData.Read<FieldLocale>(bytes));
+                break;
             case "mapPreset":
                 var preset = JsonData.Read<MapPreset>(bytes);
                 FieldValidator.ValidatePreset(preset);
@@ -78,7 +119,7 @@ internal sealed class FieldDefinitions
         return true;
     }
 
-    public FieldScenario Resolve(string key, Palette palette, FieldScenario? snapshot)
+    public FieldScenario Resolve(string key, Palette palette, FieldScenario? snapshot, bool unfinished)
     {
         foreach (var (pack, entry, name, recipe) in recipes)
         {
@@ -110,7 +151,11 @@ internal sealed class FieldDefinitions
             catch (ValidationError e) { throw e.At(pack.Id, entry.File); }
         }
         if (snapshot != null && (scenarios.ContainsKey(key) || recipes.Any(r => r.Key == key)))
-            return FieldValidator.Validate(snapshot);
+        {
+            if (!unfinished) return FieldValidator.Validate(snapshot);
+            FieldValidator.ValidateShape(snapshot);
+            return snapshot;
+        }
         if (!scenarios.TryGetValue(key, out var s))
             throw new ValidationError("REFERENCE", "Select an enabled survey-v1 scenario.");
         return s;

@@ -14,10 +14,13 @@ internal static partial class Program
     private static readonly string[] FieldHelp =
     [
         "field generate [generation options] --out <new.json>",
+        "field empty --width 12..128 --depth 12..128 --out <new.json>",
+        "field draft --scenario <file> --name <alias> --user <user directory>",
+        "field export (--draft <file> | --scenario <file> | --profile <profile>) --id <pack.id> --name <title> --user <user directory>",
         "field validate <scenario.json>",
-        "field mods validate [--root <mods>] [--profile <profile>] [--lock <new file>]",
+        "field mods validate [--root <mods> | --user <user directory>] [--profile <profile>] [--lock <new file>]",
         "field place [generation options | --scenario <file> | --profile <profile>] --auto A,B --model NAME [--port 11434] [--timeout 60] --out <new.json>",
-        "field run [generation options | --scenario <file> | --profile <profile> [--root <mods>]] [--auto A,B|none --model NAME --port N --timeout S] [--trace <new file>] [--out <new folder>]",
+        "field run [generation options | --scenario <file> | --draft <file> | --profile <profile>] [--user <user directory> | --root <all mods>] [--auto A,B|none --model NAME --port N --timeout S] [--trace <new file>] [--out <new folder>]",
         "field replay <recording> --verify [--trace <new file>]",
         "generation options: --preset ground|sea|integrated --width 12..128 --depth 12..128 --land 0..100 --relief 2..24 --seed N --match-seed N --count 1..256"
     ];
@@ -30,10 +33,13 @@ internal static partial class Program
     private static object Field(string[] args) => args switch
     {
         ["generate", .. var options] => GenerateField(Parse(options, [.. GenerationOptions, "--out"])),
+        ["empty", .. var options] => EmptyField(Parse(options, "--width", "--depth", "--out")),
+        ["draft", .. var options] => SaveFieldDraft(Parse(options, "--scenario", "--name", "--user")),
+        ["export", .. var options] => ExportField(Parse(options, "--scenario", "--draft", "--profile", "--id", "--name", "--user")),
         ["validate", var file] => FieldInfo(ReadInput(() => FieldLibrary.Read(file))),
-        ["mods", "validate", .. var options] => FieldMods(Parse(options, "--root", "--profile", "--lock")),
+        ["mods", "validate", .. var options] => FieldMods(Parse(options, "--root", "--user", "--profile", "--lock")),
         ["place", .. var options] => SavePlacement(Parse(options, FieldOptions)),
-        ["run", .. var options] => RunField(Parse(options, [.. FieldOptions, "--trace"])),
+        ["run", .. var options] => RunField(Parse(options, [.. FieldOptions, "--trace", "--draft", "--user"])),
         ["replay", var folder, "--verify", .. var options] => ReplayField(folder, Parse(options, "--trace")),
         _ => throw new ValidationError("USAGE", "Run with --help to list field commands.")
     };
@@ -55,21 +61,27 @@ internal static partial class Program
 
     private static FieldContent ReadField(Dictionary<string, string> opts) => ReadInput(() =>
     {
-        var library = new FieldLibrary(Path.Combine(AppContext.BaseDirectory, "content"));
-        bool input = opts.ContainsKey("--scenario");
-        if (opts.ContainsKey("--root") || opts.ContainsKey("--profile"))
+        var library = FieldFiles(opts);
+        bool profileSource = opts.ContainsKey("--root") || opts.ContainsKey("--profile");
+        if (opts.ContainsKey("--root") && opts.ContainsKey("--user"))
+            throw new ValidationError("USAGE", "Use --root for a complete pack set or --user for installed user packs.");
+        if ((profileSource ? 1 : 0) + (opts.ContainsKey("--scenario") ? 1 : 0)
+            + (opts.ContainsKey("--draft") ? 1 : 0) + (GenerationOptions.Any(opts.ContainsKey) ? 1 : 0) > 1)
+            throw new ValidationError("USAGE", "Choose one scenario source.");
+        if (profileSource)
         {
-            if (input || GenerationOptions.Any(opts.ContainsKey)) throw new ValidationError("USAGE", "Choose one scenario source.");
             var resolver = opts.TryGetValue("--root", out string? dir) ? new PackResolver(dir) : library.Installed;
             var profile = opts.GetValueOrDefault("--profile") ?? Path.Combine(library.DataRoot, "profiles/integrated.json");
             return resolver.ResolveField(PackResolver.LoadProfile(profile));
         }
-        if (input)
+        if (opts.TryGetValue("--draft", out var draftPath))
         {
-            if (GenerationOptions.Any(opts.ContainsKey)) throw new ValidationError("USAGE", "Saved maps cannot be regenerated on load.");
-            var draft = FieldLibrary.Read(opts["--scenario"]);
-            return library.LoadSnapshot(draft);
+            var saved = new DraftStore(library).Read(draftPath);
+            FieldValidator.Validate(saved.Draft);
+            return saved;
         }
+        if (opts.TryGetValue("--scenario", out var scenario))
+            return library.LoadSnapshot(FieldLibrary.Read(scenario));
         string name = opts.GetValueOrDefault("--preset") ?? "integrated";
         if (!GenerationOptions.Skip(1).Any(opts.ContainsKey)) return library.BuiltIn(name);
         var p = FieldGenerator.Default(name);

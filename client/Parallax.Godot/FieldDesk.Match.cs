@@ -155,7 +155,7 @@ internal partial class FieldDesk
         for (int i = 0; i < 3; i++) Paint(audienceButtons[i], (int)perspective == i);
         var u = view.Units.First(a => a.Id == selected);
         var p = u.Position;
-        actor.Text = $"{Short(u.Id, 9)}   /   {FieldBoard.LayerName(u.Layer)}";
+        actor.Text = $"{Short(u.Id, 7)}   /   {Short(content.NameOf(Draft.UnitCatalog.First(t => t.Id == u.Type)), 7)}";
         Tint(actor, new Color(Draft.Teams.First(t => t.Id == u.Team).Color).Lightened(.4f));
         information.Text = $"X {p.X}     Y {p.Y}     Z {p.Z}";
         reason.Text = Describe(u.Reason) + "\n" + Short(u.TargetId ?? "—", 25);

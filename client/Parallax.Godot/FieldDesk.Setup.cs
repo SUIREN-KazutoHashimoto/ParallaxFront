@@ -23,7 +23,8 @@ internal partial class FieldDesk
         Clear(side);
         Clear(lower);
         pages.Clear();
-        title = Text(side, "広域マップ", 20, 12, 318, 44, 24, White, Bold);
+        title = Text(side, "広域マップ", 20, 12, 170, 44, 24, White, Bold);
+        enterEditor = Button(side, "マップ編集", 204, 15, 136, 41, () => EnterEditor(content), 16);
         string[] names = ["地形生成", "初期配置", "試合設定"];
         for (int n = 0; n < names.Length; n++)
         {
@@ -157,8 +158,8 @@ internal partial class FieldDesk
             b.Visible = index < Draft.Roster.Length;
             if (!b.Visible) continue;
             var u = Draft.Roster[index];
-            string layer = Draft.UnitCatalog.First(t => t.Id == u.Type).Layer;
-            b.Text = $"{Short(u.Id, 7)}    {FieldBoard.LayerName(layer)}    {u.Position.X}, {u.Position.Y}, {u.Position.Z}   {(u.Fixed ? "固定" : "")}";
+            var type = Draft.UnitCatalog.First(t => t.Id == u.Type);
+            b.Text = $"{Short(u.Id, 7)}   {Short(content.NameOf(type), 7)}   {u.Position.X}, {u.Position.Y}, {u.Position.Z}   {(u.Fixed ? "固定" : "")}";
             Paint(b, selected == u.Id);
         }
         fixedUnit.Text = Draft.Roster[selectedIndex].Fixed ? "固定を解除する" : "この駒を固定する";
