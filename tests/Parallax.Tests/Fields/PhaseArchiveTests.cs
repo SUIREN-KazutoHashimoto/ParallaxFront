@@ -78,6 +78,21 @@ public sealed class PhaseArchiveTests
         return error;
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(10)]
+    [InlineData(40)]
+    public void MalformedCheckReportsItsOwnFileAndExpectedTick(int tick)
+    {
+        using var box = new Sandbox();
+        Record(box);
+        const string checks = "checks.ndjson";
+        var rows = File.ReadAllLines(PathOf(box, checks));
+        rows[tick / 10] = JsonData.Text(new { tick }); // Missing SHA-256, with a valid enclosing digest.
+        Replace(box, checks, System.Text.Encoding.UTF8.GetBytes(string.Join('\n', rows) + "\n"));
+        Assert.Equal("malformed row", Reject(box, checks, tick).Actual);
+    }
+
     [Fact]
     public void StoredDecisionPrecedesItsApplicationAndPendingDeliverySurvivesVerification()
     {

@@ -65,6 +65,17 @@ public partial class Main
             board.FreeCamera();
             Require(board.Rig.Height > 200 && frame.Tick == 0, "Fast ascent with simulation still stopped");
             await Capture("high-altitude");
+            var savedEye = board.Rig.Position;
+            _UnhandledKeyInput(new InputEventKey { Keycode = Key.Key7, CtrlPressed = true, Pressed = true });
+            toast.Visible = false;
+            _UnhandledKeyInput(new InputEventKey { Keycode = Key.G, Pressed = true });
+            board.Rig.Look(new(60, -80));
+            for (int i = 0; i < 55; i++) board.Rig.Move(Vector3.Back, .1, false, false);
+            Require(board.Rig.Mode == CameraMode.Surface && Mathf.Abs(board.Rig.Height - 1.65f) < .002f,
+                "Follow the hillside independently of pitch");
+            _UnhandledKeyInput(new InputEventKey { Keycode = Key.Key7, Pressed = true });
+            Require(board.Rig.Position.DistanceTo(savedEye) < .001f && board.Rig.Mode == CameraMode.Free && frame.Tick == 0,
+                "Restore saved aerial viewpoint");
             board.Roadside();
             board.Rig.Move(Vector3.Right, .1, false, true);
             board.FreeCamera();

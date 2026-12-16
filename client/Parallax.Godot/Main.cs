@@ -362,6 +362,8 @@ public partial class Main : Node
             GetWindow().Mode = GetWindow().Mode == Window.ModeEnum.Fullscreen ? Window.ModeEnum.Windowed : Window.ModeEnum.Fullscreen;
             return;
         }
+        if (!showingResults && GetViewport().GuiGetFocusOwner() is not LineEdit &&
+            board.CameraKey(key, text => ShowNotice(text))) return;
         if (key.Keycode == Key.Home) board.Overview();
         if (key.Keycode == Key.R) board.Roadside();
         if (key.Keycode == Key.Escape)

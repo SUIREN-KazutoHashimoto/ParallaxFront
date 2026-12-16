@@ -35,22 +35,44 @@ internal partial class FieldDesk
     private void ChooseEntity(int index)
     {
         indexEntity = index;
-        if (index >= 0 && index < currentIds.Length)
-        {
-            if (currentKind is "unit" or "slot")
-            {
-                var pos = currentKind == "unit" ? Editing.Roster[index].Position : Editing.Slots[index].Position;
-                editX = Math.Clamp(pos.X, 0, Editing.Map.Width - 1);
-                editZ = Math.Clamp(pos.Z, 0, Editing.Map.Depth - 1);
-            }
-            if (currentKind == "task")
-            {
-                editX = Math.Clamp(Editing.Tasks[index].X, 0, Editing.Map.Width - 1);
-                editZ = Math.Clamp(Editing.Tasks[index].Z, 0, Editing.Map.Depth - 1);
-            }
-        }
+        SyncEntityCell();
         EditorTab(editTab);
         RedrawEditor();
+    }
+
+    private void SyncEntityCell()
+    {
+        if (indexEntity < 0) return;
+        var point = currentKind switch
+        {
+            "unit" => Editing.Roster[indexEntity].Position,
+            "slot" => Editing.Slots[indexEntity].Position,
+            "task" => new Cell(Editing.Tasks[indexEntity].X, 0, Editing.Tasks[indexEntity].Z),
+            _ => new Cell(editX, 0, editZ)
+        };
+        editX = Math.Clamp(point.X, 0, Editing.Map.Width - 1);
+        editZ = Math.Clamp(point.Z, 0, Editing.Map.Depth - 1);
+    }
+
+    // History can move, delete or reorder items. Preserve the selection by ID and discard a stale destination.
+    private void RestoreEdit(bool forward)
+    {
+        Change(() =>
+        {
+            string? id = editTab is 1 or 2 or 3 && indexEntity >= 0 ? currentIds[indexEntity] : null;
+            if (forward) work!.Redo();
+            else work!.Undo();
+            if (id == null) return;
+            indexEntity = currentKind switch
+            {
+                "unit" => Array.FindIndex(Editing.Roster.ToArray(), u => u.Id == id),
+                "slot" => Array.FindIndex(Editing.Slots.ToArray(), s => s.Id == id),
+                "task" => Array.FindIndex(Editing.Tasks.ToArray(), t => t.Id == id),
+                "team" => Array.FindIndex(Editing.Teams.ToArray(), t => t.Id == id),
+                _ => -1
+            };
+            SyncEntityCell();
+        });
     }
 
     private static string NewId(string prefix, IEnumerable<string> existing)

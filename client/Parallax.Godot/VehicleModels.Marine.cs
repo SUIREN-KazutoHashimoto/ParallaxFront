@@ -37,14 +37,20 @@ internal static partial class VehicleModels
     private static Vector3 PropellerCenter(bool submerged, int side) =>
         submerged ? new(-1.633f, -.039f, .941f * side) : new(-4.314f, -.254f, .586f * side);
 
-    public static void AnimateMarine(Node3D model, bool submerged, double seconds, bool moving)
+    public static void AnimateMarine(Node3D model, bool submerged, double seconds, bool moving,
+        float drive = 0, float swing = 0)
     {
         // The outer transform belongs to the board. Derive all local motion from display time.
         var hull = model.GetChild<Node3D>(0);
         float t = (float)seconds;
-        float wave = Mathf.Sin(t * 1.67f);
-        hull.Position = Vector3.Up * (submerged ? .045f * Mathf.Sin(t * .99f) : .078f * wave);
-        hull.Rotation = new(.029f * Mathf.Sin(t * 1.13f), 0, (submerged ? .008f : .021f) * wave);
+        float phase = model.Position.X * .031f + model.Position.Z * .064f;
+        float wave = Mathf.Sin(t * 1.67f + phase);
+        float ripple = Mathf.Sin(t * 2.49f - phase * .7f);
+        float heave = submerged ? .036f * Mathf.Sin(t * .99f + phase) : .071f * wave + .021f * ripple;
+        float roll = .026f * Mathf.Sin(t * 1.13f + phase) - swing * (submerged ? .091f : .073f);
+        float pitch = submerged ? .008f * wave : .018f * wave - .008f * ripple + .031f * drive;
+        hull.Position = Vector3.Up * heave;
+        hull.Rotation = new(roll, 0, pitch);
         var screws = hull.GetChild<MultiMeshInstance3D>(0).Multimesh;
         float spin = moving ? (float)(seconds * 1.43 % 1 * Math.Tau) : 0;
         foreach (int s in Sides)

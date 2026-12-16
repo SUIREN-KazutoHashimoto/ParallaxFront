@@ -17,6 +17,7 @@ internal partial class FieldDesk
     private readonly Label[] history = new Label[5];
     private Label actor = null!, reason = null!, information = null!, timer = null!, notices = null!;
     private Button toggle = null!, step = null!, normal = null!, fast = null!, last = null!;
+    private Button compareFromResult = null!;
     private HSlider timeline = null!;
     private bool syncTime;
 
@@ -136,8 +137,14 @@ internal partial class FieldDesk
         step = Button(lower, "1 tick   →", 184, 19, 115, 51, Step, 16);
         normal = Button(lower, "×1", 315, 19, 74, 51, () => Speed(1));
         fast = Button(lower, "×4", 397, 19, 74, 51, () => Speed(4));
-        timer = Text(lower, "", 483, 20, 330, 49, 16, Muted, Mono, Center);
-        last = Button(lower, "結果", 836, 19, 159, 51, Results);
+        timer = Text(lower, "", 477, 20, game.IsReplay ? 194 : 330, 49, 16, Muted, Mono, Center);
+        if (game.IsReplay)
+            branchSettings = Button(lower, "ここで分岐", 680, 19, 144, 51, () => Guard(BranchOptions), 16);
+        last = Button(lower, "結果", 836, 19, 159, 51, () =>
+        {
+            if (game.IsReplay && game.Result == null) Guard(ChooseComparison);
+            else Results();
+        });
         timeline = Add(lower, new HSlider
         {
             MinValue = 0, MaxValue = game.IsReplay ? game.LastTick : game.Limit, Step = 1,
@@ -183,10 +190,16 @@ internal partial class FieldDesk
         toggle.Text = game.Result != null ? game.IsReplay ? "先頭から再生" : "結果を見る" :
             game.Status == Progress.Running ? "一時停止" : "再開";
         step.Disabled = game.Status != Progress.Paused;
-        last.Disabled = game.Result == null;
+        if (game.IsReplay)
+        {
+            branchSettings.Disabled = saved == null || game.Tick >= game.LastTick;
+            last.Text = game.Result == null ? "比較" : "結果";
+        }
+        last.Disabled = game.Result == null && !game.IsReplay;
         Paint(normal, game.Speed == 1);
         Paint(fast, game.Speed == 4);
-        timer.Text = $"T {game.Tick:0000} / {timeline.MaxValue:0000}     {game.Tick * .1:0.0} s";
+        timer.Text = game.IsReplay ? $"T{game.Tick} / {game.LastTick}" :
+            $"T {game.Tick:0000} / {timeline.MaxValue:0000}     {game.Tick * .1:0.0} s";
         syncTime = true;
         timeline.Value = game.Tick;
         syncTime = false;
@@ -197,26 +210,29 @@ internal partial class FieldDesk
         var result = game.Result;
         if (result == null) return;
         var p = Modal(result.Winner == null ? "引き分け" : $"{Short(result.Winner, 20)}   勝利",
-            $"{Describe(result.Reason)}    /    tick {result.Tick}    /    {result.Tick * .1:0.0} 秒", 746, 510);
+            $"{Describe(result.Reason)}    /    tick {result.Tick}    /    {result.Tick * .1:0.0} 秒", 746, 558);
         Text(p, string.Join("\n", game.State.Teams.OrderByDescending(t => t.Score)
             .Select((t, i) => $"{game.State.Teams.Count(o => o.Score > t.Score) + 1}     {Short(t.Id, 10)}    {t.Score} 点    {Policy(t.Policy)}")),
-            34, 106, 676, 194, game.State.Teams.Length > 5 ? 13 : 19, White, Bold);
+            34, 102, 433, 216, game.State.Teams.Length > 6 ? 14 : 18, White, Bold);
         if (game.Inputs.Count > 0)
-            showPolicies = Button(p, $"方針の履歴   {game.Inputs.Count} 回", 478, 301, 236, 46, () => PolicyHistory(), 15);
-        Text(p, $"ID   {game.Id:N}", 34, 309, 680, 32, 16, Muted, Mono);
+            showPolicies = Button(p, $"方針の履歴   {game.Inputs.Count} 回", 478, 259, 236, 46, () => PolicyHistory(), 15);
+        if (game.IsReplay) compareFromResult = Button(p, "試合を比較", 478, 204, 236, 46, () => Guard(ChooseComparison), 15);
+        Text(p, $"試合 ID     {game.Id:N}", 34, 324, 680, 29, 16, Muted, Mono);
+        if (game.Origin is { } origin)
+            Text(p, $"分岐元      {origin.ParentId:N}    /    T{origin.AtTick}", 34, 356, 680, 29, 16, Gold, Mono);
         Text(p, saved == null ? "保存できませんでした。保存先を確認して再試行してください" : "記録を照合しました",
-            34, 348, 680, 36, 16, saved == null ? Red : Mint);
-        Button(p, "盤面に戻る", 33, 411, 152, 57, CloseDialog);
-        Button(p, "準備へ", 195, 411, 128, 57, () => { CloseDialog(); Prepare(content); });
-        Button(p, "再試行", 333, 411, 141, 57, () => { CloseDialog(); Guard(Start); });
+            34, 395, 680, 36, 16, saved == null ? Red : Mint);
+        Button(p, "盤面に戻る", 33, 459, 152, 57, CloseDialog);
+        Button(p, "準備へ", 195, 459, 128, 57, () => { CloseDialog(); Prepare(content); });
+        Button(p, "再試行", 333, 459, 141, 57, () => { CloseDialog(); Guard(Start); });
         if (saved != null)
-            Button(p, "リプレイを開く", 484, 411, 231, 57, () => Guard(() =>
+            Button(p, "リプレイを開く", 484, 459, 231, 57, () => Guard(() =>
             {
                 var playback = FieldRecording.Verify(saved).Replay();
                 CloseDialog();
                 SwitchTo(playback);
             }), 17, true);
-        else Button(p, "保存を再試行", 484, 411, 231, 57, () => Guard(() =>
+        else Button(p, "保存を再試行", 484, 459, 231, 57, () => Guard(() =>
         {
             FieldRecording.SaveFinished(library.Match(game.Id), game);
             saved = library.Match(game.Id);

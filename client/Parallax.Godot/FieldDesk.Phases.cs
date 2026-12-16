@@ -45,7 +45,7 @@ internal partial class FieldDesk
 
     private static string Origin(string source) => source switch
     {
-        "localLlm" => "ローカル LLM", "manual" => "手動", _ => "設定通り"
+        "localLlm" => "ローカル LLM", "manual" => "手動", "branch" => "分岐", _ => "設定通り"
     };
 
     private static string Resolution(string reason) => reason switch

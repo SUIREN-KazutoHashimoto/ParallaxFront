@@ -203,6 +203,15 @@ def smoke_linux(app, logs):
     run("phases", sys.executable, "-B", ROOT / "tools/accept-phases.py", "--cli", cli, "--out", phases)
     policy = json.loads((phases / "report.json").read_bytes())
     require(policy["passed"] and all(c.get("replayCalls", 0) == 0 for c in policy["checks"]), "Phase replay check failed")
+    branches = logs / "accept-branches"
+    run("branches", sys.executable, "-B", ROOT / "tools/accept-branches.py", "--cli", cli, "--out", branches)
+    branch = json.loads((branches / "report.json").read_bytes())
+    require(branch["passed"] and any(c.get("firstDifferentTick") == 10 and c.get("firstScoreTick") == 11
+                                    for c in branch["checks"]), "Branch check failed")
+    series = logs / "accept-series"
+    run("series", sys.executable, "-B", ROOT / "tools/accept-series.py", "--cli", cli, "--out", series)
+    runs = json.loads((series / "report.json").read_bytes())
+    require(runs["passed"] and any(c.get("statesMatched") is True for c in runs["checks"]), "Series check failed")
     # The oracle suite supplies external inputs. Check shipping defaults and the SDK example too.
     for profile, options in (("boundary", ()), ("late-bell", ("--root", app / "sdk/mods",
                                                               "--profile", app / "sdk/profiles/late-bell.json"))):
@@ -216,6 +225,8 @@ def smoke_linux(app, logs):
             "verifiedStates": report["totalStates"], "surveyStates": survey["totalStates"],
             "phaseChecks": len(policy["checks"]), "phaseStates": sum(c.get("states", 0) for c in policy["checks"]),
             "editorCommands": len(manual["commands"]), "planningChecks": len(placement["checks"]),
+            "branchChecks": len(branch["checks"]), "branchStates": sum(c.get("states", 0) for c in branch["checks"]),
+            "seriesChecks": len(runs["checks"]), "seriesStates": sum(c.get("replayStates", 0) for c in runs["checks"]),
             "installedFilesUnchanged": True}
 
 

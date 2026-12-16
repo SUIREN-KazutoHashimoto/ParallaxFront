@@ -16,7 +16,7 @@ internal sealed record FieldInitial(FieldScenario Scenario, SurveyState State)
 }
 
 /// <summary>A versioned field recording. Verify never searches the user's installed packs.</summary>
-public sealed class FieldRecording
+public sealed partial class FieldRecording
 {
     private const int StateLimit = 24 * 1024 * 1024;
     private const int InputLimit = 8 * 1024 * 1024;
@@ -95,13 +95,14 @@ public sealed class FieldRecording
     {
         if (finished || game.Result == null) throw new InvalidOperationException("Recording is not ready.");
         game.Committed -= Record;
+        if (game.Origin != null) Put("branch.json", JsonData.Write(game.Origin));
         Put("inputs.ndjson", OutputFiles.Lines(game.Inputs), InputLimit);
         foreach (var point in game.Checkpoints)
             Put(SnapshotPath(point), JsonData.Write(point), StateLimit);
         Put("checks.ndjson", OutputFiles.Lines(checks));
         Put("events.ndjson", OutputFiles.Lines(game.Events), EventLimit);
         Put("result.json", Result(game), InputLimit);
-        var header = new RecordingHeader(3, Product.Build, FieldScenario.Rule, game.Id, null, files);
+        var header = new RecordingHeader(3, Product.Build, FieldScenario.Rule, game.Id, game.Origin?.ParentId, files);
         OutputFiles.WriteNew(Inside(partial, "match.json"), JsonData.Write(header));
         try { Verify(partial); }
         catch (ReplayError e) { throw new IOException("New recording failed verification.", e); }
@@ -111,14 +112,18 @@ public sealed class FieldRecording
 
     // Saving may fail after some files have been written. Keep the complete session in
     // memory and re-create it into fresh staging before committing the retry.
-    public static void SaveFinished(string directory, FieldSession game)
+    public static void SaveFinished(string directory, FieldSession game) => Recreate(directory, game);
+
+    private static FieldSession Recreate(string directory, FieldSession game)
     {
         if (game.Result == null) throw new InvalidOperationException("Match must finish before saving.");
-        var session = new FieldSession(game.Content, game.Id, game.ModelId);
+        var session = new FieldSession(game.Content, game.Id, game.ModelId, game.Origin);
         var next = new FieldRecording(directory, session);
         session.FinishRecorded(game.Inputs);
         if (Project(session.State) != Project(game.State)) throw new IOException("Retry did not reproduce this match.");
+        if (!session.Events.SequenceEqual(game.Events)) throw new IOException("Event history differs from the completed match.");
         next.Commit();
+        return session;
     }
 
     public static FieldSession Verify(string directory)
@@ -135,8 +140,9 @@ public sealed class FieldRecording
     {
         var header = JsonData.Read<RecordingHeader>(ReadInside(directory, "match.json", DataLimit));
         bool legacy = header.FormatVersion == 2 && header.Build is Product.SurveyBuild or Product.EditorBuild;
-        if (!legacy && (header.FormatVersion != 3 || header.Build != Product.Build) || header.Ruleset != FieldScenario.Rule ||
-            header.MatchId == Guid.Empty || header.ParentId != null)
+        bool current = header.FormatVersion == 3 && header.Build is Product.Build or Product.PhaseBuild;
+        if (!legacy && !current || header.Ruleset != FieldScenario.Rule || header.MatchId == Guid.Empty ||
+            header.ParentId != null && header.Build != Product.Build)
             throw new ReplayError("compatibility", Product.Build + "/" + FieldScenario.Rule, "unsupported");
 
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -172,22 +178,18 @@ public sealed class FieldRecording
         Same("mods.lock.json", config, JsonData.Write(content.Lock));
         foreach (var (name, bytes) in content.Files) CheckFile("content/" + name, bytes.AsSpan());
 
-        var session = new FieldSession(content, header.MatchId, legacy ? null : initial.ModelId);
+        var origin = header.ParentId == null ? null : JsonData.Read<FieldBranch>(Get("branch.json"));
+        if (origin?.ParentId != header.ParentId)
+            throw new ReplayError("branch.json", "matching parent ID", "mismatch");
+        var session = new FieldSession(content, header.MatchId, legacy ? null : initial.ModelId, origin);
         Same("initial.json", initialBytes, Initial(session), 0);
         byte[] inputBytes = Get("inputs.ndjson", InputLimit);
         if (legacy) Same("inputs.ndjson", inputBytes, []);
-        var batches = ReadBatches(inputBytes, session.Scenario.PhaseTimesSeconds.Length);
+        var batches = ReadBatches(inputBytes, session.Scenario.PhaseTimesSeconds.Length + (origin?.Changes.Length ?? 0));
         using var lines = new StringReader(Encoding.UTF8.GetString(Get("checks.ndjson")));
         void Inspect(SurveyState s)
         {
-            if (!ShouldCheck(s)) return;
-            var line = lines.ReadLine();
-            if (line == null) throw new ReplayError("checks.ndjson", "recorded tick", "missing", s.Tick);
-            var check = JsonData.Read<Check>(Encoding.UTF8.GetBytes(line));
-            if (check.Tick != s.Tick) throw new ReplayError("checks.ndjson/tick", check.Tick.ToString(), s.Tick.ToString(), s.Tick);
-            var actual = Project(s).Sha256;
-            if (check.Sha256 != actual) throw new ReplayError("checks.ndjson",
-                check.Sha256.Length == 64 && check.Sha256.All(char.IsAsciiHexDigitLower) ? check.Sha256 : "invalid", actual, s.Tick);
+            if (ShouldCheck(s)) Project(s).Verify(lines.ReadLine());
         }
         Inspect(session.State);
         session.Committed += frame => Inspect(frame.State);

@@ -73,8 +73,8 @@ internal partial class FieldDesk
         loadDraft = Button(lower, "下書き読込", 164, 16, 132, 44, () => Guard(OpenDrafts), 15);
         saveAs = Button(lower, "別名保存", 306, 16, 122, 44, SaveDialog, 15);
         export = Button(lower, "MOD 書出", 438, 16, 126, 44, ExportDialog, 15);
-        undo = Button(lower, "元に戻す", 591, 16, 119, 44, () => Change(work!.Undo), 15, tooltip: "Ctrl + Z");
-        redo = Button(lower, "やり直す", 720, 16, 119, 44, () => Change(work!.Redo), 15, tooltip: "Ctrl + Y");
+        undo = Button(lower, "元に戻す", 591, 16, 119, 44, () => RestoreEdit(false), 15, tooltip: "Ctrl + Z");
+        redo = Button(lower, "やり直す", 720, 16, 119, 44, () => RestoreEdit(true), 15, tooltip: "Ctrl + Y");
         grid = Button(lower, "グリッド", 854, 16, 142, 44, () =>
         {
             board.ShowGrid = !board.ShowGrid;

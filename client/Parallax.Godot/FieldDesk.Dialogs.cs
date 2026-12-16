@@ -34,14 +34,23 @@ internal partial class FieldDesk
         dialog = null;
     }
 
+    private static IEnumerable<string> Recordings(string folder) => Directory.EnumerateDirectories(folder)
+        .Where(dir => !Path.GetFileName(dir).Contains(".partial-", StringComparison.Ordinal)
+            && File.Exists(Path.Combine(dir, "match.json"))).OrderByDescending(Directory.GetLastWriteTimeUtc)
+        .ThenBy(d => d, StringComparer.Ordinal);
+
+    private static string RecordingTitle(string path)
+    {
+        string kind = File.Exists(Path.Combine(path, "branch.json")) ? "分岐" : "試合";
+        return $"{kind}    {Directory.GetLastWriteTime(path):yyyy-MM-dd  HH:mm}     {Short(Path.GetFileName(path), 30)}";
+    }
+
     private void Catalog(bool recordings)
     {
         var folder = recordings ? library.Matches : library.Profiles;
         Directory.CreateDirectory(folder);
         BoundedFiles.NoLinks(folder);
-        var entries = recordings ? Directory.EnumerateDirectories(folder)
-            .Where(dir => !Path.GetFileName(dir).Contains(".partial-", StringComparison.Ordinal)
-                && File.Exists(Path.Combine(dir, "match.json"))).OrderByDescending(Directory.GetLastWriteTimeUtc)
+        var entries = recordings ? Recordings(folder)
             : Directory.EnumerateFiles(folder, "*.json").Order(StringComparer.Ordinal);
         var p = Modal(recordings ? "広域マップの記録" : "プロファイル",
             recordings ? "記録を選ぶと固定データを照合し、一時停止状態で開きます。" : "読み込みに失敗しても現在の構成を維持します。", 808, 618);
@@ -64,7 +73,7 @@ internal partial class FieldDesk
         {
             if (recordings)
             {
-                Row($"{Directory.GetLastWriteTime(path):yyyy-MM-dd  HH:mm}     {Short(Path.GetFileName(path), 35)}", () =>
+                Row(RecordingTitle(path), () =>
                 {
                     var replay = FieldRecording.Verify(path).Replay();
                     CloseDialog();

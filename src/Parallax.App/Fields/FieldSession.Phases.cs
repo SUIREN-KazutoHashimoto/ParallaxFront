@@ -43,8 +43,8 @@ public sealed partial class FieldSession
 
     private void OpenPhase()
     {
-        var request = new PhaseCoordinator("p" + (inputs.Count + 1), Tick,
-            Scenario.Teams.Select(t => (t.Phase, Freeze(t.Id))));
+        var request = new PhaseCoordinator(PhaseId(inputs.Count), Tick,
+            Scenario.Teams.Select(t => (SourceAt(t, Tick), Freeze(t.Id))));
         if (recorded != null)
         {
             if (inputs.Count >= recorded.Count)
@@ -86,6 +86,7 @@ public sealed partial class FieldSession
 
     private void Confirm(PhaseBatch batch)
     {
+        CheckRevisions(batch);
         inputs.Add(batch);
         // Bound the number of stored states even for the longest every-second schedule.
         int stride = Math.Max(1, (schedule.Length + SnapshotBudget - 1) / SnapshotBudget);
@@ -136,7 +137,14 @@ public sealed partial class FieldSession
         recorded = batches;
         try
         {
+            if (schedule.Length > 0 && schedule[0] == 0)
+            {
+                checkpoints.Clear();
+                OpenPhase();
+            }
             Finish();
+            if (Origin != null && Origin.AtTick >= Tick)
+                throw new ValidationError("BRANCH_TIME", "The saved match finished before the revision.");
             if (inputs.Count != batches.Count)
                 throw new ValidationError("PHASE_INPUT", "Unexpected input after the final scheduled phase.");
         }
@@ -154,9 +162,12 @@ public sealed partial class FieldSession
 
     private static bool Identical(FieldCheckpoint a, FieldCheckpoint b)
     {
-        SurveyState x = a.State, y = b.State;
-        return a with { State = y } == b &&
-            x with { Units = y.Units, Pending = y.Pending, Collected = y.Collected, Teams = y.Teams } == y &&
+        return a with { State = b.State } == b && SameState(a.State, b.State);
+    }
+
+    public static bool SameState(SurveyState x, SurveyState y)
+    {
+        return x with { Units = y.Units, Pending = y.Pending, Collected = y.Collected, Teams = y.Teams } == y &&
             x.Teams.SequenceEqual(y.Teams) && x.Pending.SequenceEqual(y.Pending) && x.Collected.SequenceEqual(y.Collected) &&
             x.Units.Length == y.Units.Length && x.Units.Zip(y.Units).All(pair =>
                 pair.First with { Known = pair.Second.Known } == pair.Second &&

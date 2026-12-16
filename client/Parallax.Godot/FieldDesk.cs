@@ -32,7 +32,7 @@ internal partial class FieldDesk : Control
     private Label heading = null!, clock = null!, cameraStatus = null!, score = null!, status = null!;
     private Label strip = null!, message = null!, title = null!;
     private Panel toast = null!;
-    private Button follow = null!, fly = null!, overview = null!, back = null!, manage = null!, records = null!;
+    private Button follow = null!, fly = null!, skim = null!, overview = null!, back = null!, manage = null!, records = null!;
     private Button start = null!, tags = null!;
     private double messageTime;
     private CameraMode? lastMode;
@@ -98,7 +98,7 @@ internal partial class FieldDesk : Control
     private void Toolbar()
     {
         var p = cameraBar = Card(panels, 24, 641, 1016, 59, Surface, Line, 1);
-        fly = Button(p, "自由", 10, 10, 73, 39, board.FreeCamera, 15);
+        fly = Button(p, "自由", 10, 10, 73, 39, board.FreeCamera, 15, tooltip: "WASD  移動    Q / E  上下    Ctrl＋5〜9  視点を保存    5〜9  呼び出し");
         Button(p, "接近  R", 91, 10, 86, 39, () => board.Visit(false), 15, tooltip: "選択した駒のそばに移動します");
         overview = Button(p, "俯瞰", 185, 10, 74, 39, board.Overview, 15);
         follow = Button(p, "追従  F", 267, 10, 92, 39, () => board.Visit(true), 15);
@@ -110,7 +110,8 @@ internal partial class FieldDesk : Control
         }, 15);
         Paint(tags, true);
         Button(p, "拡大  Tab", 465, 10, 114, 39, () => Expand(true), 15);
-        cameraStatus = Text(p, "", 590, 9, 415, 40, 15, Mint, Mono, Right);
+        skim = Button(p, "地表  G", 587, 10, 89, 39, board.Skim, 15, tooltip: "地表・海面からの高さを保って移動します。Q / E で高さ変更、G でもう一度自由に");
+        cameraStatus = Text(p, "", 682, 9, 323, 40, 14, Mint, Mono, Right);
     }
 
     private void CameraInfo()
@@ -121,17 +122,19 @@ internal partial class FieldDesk : Control
         {
             lastMode = rig.Mode;
             Paint(fly, rig.Mode == CameraMode.Free);
+            Paint(skim, rig.Mode == CameraMode.Surface);
             Paint(follow, rig.Mode == CameraMode.Follow);
             Paint(overview, rig.Mode == CameraMode.Overview);
         }
-        cameraStatus.Text = $"{(board.Underwater ? "SUB  " : "")}HDG {rig.Heading:000}°    AGL {rig.Height:0.0} m    ×{rig.ZoomLevel:0.0} ";
+        cameraStatus.Text = $"{(board.Underwater ? "SUB  " : "")}HDG {rig.Heading:000}°   AGL {rig.Height:0.0} m   ×{rig.ZoomLevel:0.0} ";
         string time = EditingMap ? $"X {editX}   Z {editZ}" : $"T{game.Tick:0000}";
-        strip.Text = $"{heading.Text}     {score.Text}      {time}       {cameraStatus.Text}        WASD  移動    Q / E  上下    H  表示    Tab  戻る";
+        strip.Text = $"{heading.Text}     {score.Text}      {time}       {cameraStatus.Text}        WASD 移動   Q / E 上下   G 地表   H 表示   Tab 戻る";
     }
 
     private void Expand(bool value, bool clean = false)
     {
         GetViewport().GuiReleaseFocus();
+        board.EndLook();
         expanded = value;
         panels.Visible = !value;
         strip.Visible = value && !clean;
@@ -237,6 +240,9 @@ internal partial class FieldDesk : Control
                 "OVERLAP" => "別の駒がいます。位置を変えてください",
                 "INPUT" => e.Message,
                 "CONTENT_CHANGED" => "作成元のパックが更新されています。元の版とデータを確認してください",
+                "INITIAL_STATE" => "同じマップ・初期配置・ルールの記録を選んでください",
+                "BRANCH_TIME" => "終了前の時刻を指定してください",
+                "BRANCH_CHOICE" => "陣営と方針を選んでください",
                 "PHASE_TIME" => "作戦時刻は制限時間内の正の整数を小さい順に指定してください",
                 "ID" => "ID は英字で始まる英数字・ハイフン・下線で入力してください",
                 "DUP_ID" => "この ID はすでに使われています",
@@ -252,6 +258,7 @@ internal partial class FieldDesk : Control
     public override void _Process(double delta)
     {
         if (toast.Visible && (messageTime -= delta) < 0) toast.Visible = false;
+        if (analysis != null) { ReadAnalysis(); return; }
         if (game?.Status == Progress.PhasePending) { ReadPhase(); return; }
         ReadPlacement();
         if (manualClock || game?.Status != Progress.Running) return;
@@ -266,7 +273,7 @@ internal partial class FieldDesk : Control
     {
         if (input is not InputEventKey { Pressed: true, Echo: false } pressed) return;
         var key = pressed.Keycode;
-        if (dialog != null) { if (key == Key.Escape && game.Status != Progress.PhasePending) CloseDialog(); return; }
+        if (dialog != null) { if (key == Key.Escape && game.Status != Progress.PhasePending && analysis == null) CloseDialog(); return; }
         if (GetViewport().GuiGetFocusOwner() is LineEdit)
         {
             if (key == Key.Escape) GetViewport().GuiReleaseFocus();
@@ -274,7 +281,12 @@ internal partial class FieldDesk : Control
         }
         if (EditingMap && pressed.CtrlPressed && key is Key.Z or Key.Y)
         {
-            Change(key == Key.Y || pressed.ShiftPressed ? work!.Redo : work!.Undo);
+            RestoreEdit(key == Key.Y || pressed.ShiftPressed);
+            GetViewport().SetInputAsHandled();
+            return;
+        }
+        if (board.CameraKey(pressed, text => Notify(text)))
+        {
             GetViewport().SetInputAsHandled();
             return;
         }

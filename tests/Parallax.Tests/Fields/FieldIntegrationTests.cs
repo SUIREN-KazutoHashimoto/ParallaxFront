@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using Parallax.Adapters;
 using Parallax.Adapters.Fields;
 using Parallax.App;
@@ -16,6 +17,37 @@ public sealed class FieldIntegrationTests
     }
 
     private static string Hash(SurveyState state) => JsonData.Digest(JsonData.Write(state));
+
+    [Theory]
+    [InlineData("roster", "x")]
+    [InlineData("roster", "y")]
+    [InlineData("roster", "z")]
+    [InlineData("slots", "x")]
+    [InlineData("slots", "y")]
+    [InlineData("slots", "z")]
+    public void CellCoordinatesMustBeExplicitEvenWhenZeroIsValid(string list, string coordinate)
+    {
+        using var box = new Sandbox();
+        var grid = FieldGenerator.Empty(12, 12);
+        var heights = grid.Map.Heights.SetItem(0, -2);
+        var scenario = grid with
+        {
+            Map = grid.Map with { Heights = heights, Land = grid.Map.Land.SetItem(0, false) },
+            Roster = [new("A1", "A", "skimmer", new(0, 0, 0), true, 0),
+                new("B1", "B", "rover", new(1, 1, 1), true, 0)],
+            Slots = [new("S1", "A", "surface", new(0, 0, 0))],
+            Tasks = [new("task", "collect", "ground", 2, 1, 0)]
+        };
+        string file = box.At("grid.json");
+        FieldLibrary.WriteNew(file, scenario);
+        Assert.Equal(new Cell(0, 0, 0), FieldLibrary.Read(file).Roster[0].Position);
+        var json = JsonNode.Parse(File.ReadAllBytes(file))!;
+        Assert.True(json[list]![0]!["position"]!.AsObject().Remove(coordinate));
+        File.WriteAllBytes(file, JsonData.Write(json));
+        var error = Assert.Throws<ValidationError>(() => FieldLibrary.Read(file));
+        Assert.Equal("BAD_SHAPE", error.Code);
+        Assert.Equal($"$.{list}[0].position", error.JsonPath);
+    }
 
     private static List<string> Trace(FieldSession game, int speed)
     {

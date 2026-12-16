@@ -49,6 +49,7 @@ public sealed class FieldLibrary(string contentRoot, string? userRoot = null)
         FieldValidator.ValidateShape(scenario);
         var data = JsonData.Write(scenario);
         if (data.Length > BoundedFiles.DataLimit) throw new ValidationError("SIZE", "Scenario is too large.");
+        OutputFiles.RequireUnused(path);
         OutputFiles.WriteNew(path, data);
     }
 

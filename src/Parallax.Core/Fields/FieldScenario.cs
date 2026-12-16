@@ -1,9 +1,12 @@
 using System.Collections.Immutable;
+using System.Text.Json.Serialization;
 
 namespace Parallax.Core.Fields;
 
 // Version 2 stores the edited grid, not a recipe which would erase local changes on reload.
 // Cell index is z * width + x. Y is the vertical coordinate, positive upward.
+// Force the three required constructor arguments even when zero is a legal coordinate.
+[method: JsonConstructor]
 public readonly record struct Cell(int X, int Y, int Z);
 public sealed record MapPreset(string Preset, int Width, int Depth, int LandPercent, int Relief, int Seed,
     string GeneratorVersion);

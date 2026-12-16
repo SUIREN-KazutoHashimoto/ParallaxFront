@@ -1,0 +1,135 @@
+#if DEBUG
+using Godot;
+using Parallax.Adapters;
+using Parallax.App;
+using Parallax.App.Fields;
+using Parallax.Core;
+using Parallax.Core.Fields;
+
+namespace Parallax.Client;
+
+internal partial class FieldDesk
+{
+    private async Task CheckCamera(Action<bool, string> check, Func<string, Task> shot)
+    {
+        void CameraInput(Key key, bool store = false) =>
+            _UnhandledKeyInput(new InputEventKey { Pressed = true, Keycode = key, CtrlPressed = store });
+        var rig = board.Rig;
+        var initial = JsonData.Text(game.State);
+        Expand(true, true);
+        Select("A1");
+        CameraInput(Key.R);
+        CameraInput(Key.G);
+        check(rig.Mode == CameraMode.Surface && Mathf.Abs(rig.Height - 1.65f) < .003f, "G starts at eye level");
+        for (int i = 0; i < 10; i++) rig.Move(Vector3.Down, .1, false, false);
+        board.Zoom(1);
+        check(Mathf.Abs(rig.Height - .45f) < .003f, "Skim has a lower limit");
+        await shot("field-low");
+        var mark = rig.Position;
+        CameraInput(Key.Key5, true);
+        toast.Visible = false;
+        rig.Look(new(13, -140));
+        float error = 0;
+        for (int i = 0; i < 80; i++)
+        {
+            rig.Move(Vector3.Back, .1, false, false);
+            error = Mathf.Max(error, Mathf.Abs(rig.Height - .45f));
+        }
+        check(mark.DistanceTo(rig.Position) > 55 && error < .002f, "Maintain clearance across hills looking up");
+        CameraInput(Key.G);
+        check(rig.Mode == CameraMode.Free, "G releases ground lock");
+        CameraInput(Key.Key5);
+        check(mark.DistanceTo(rig.Position) < .002f && game.Tick == 0, "Recall viewpoint, no clock movement");
+        Select("A4");
+        board.Visit(true);
+        check(board.Underwater, "Start a dive from follow camera");
+        CameraInput(Key.G);
+        check(!board.Underwater && Mathf.Abs(rig.Height - 1.65f) < .003f, "Skim rises above the sea surface");
+        CameraInput(Key.G);
+        for (int i = 0; i < 4; i++) rig.Move(Vector3.Down, .1, false, false);
+        board.FreeCamera();
+        check(board.Underwater && rig.Height > .449f, "Free dive after releasing surface lock");
+        CameraInput(Key.Key5);
+        check(!board.Underwater, "Recall switches back to atmosphere");
+        for (int i = 0; i < 46; i++) rig.Move(Vector3.Up, .1, true, false);
+        rig.Look(new(0, 800));
+        board.FreeCamera();
+        check(rig.Height > 900 && JsonData.Text(game.State) == initial, "Continuous ascent to high altitude over unchanged terrain");
+        await shot("field-high");
+
+        // Sample consecutive observed states at fractions of an interval. Production rendering follows
+        // this same path, with the actual elapsed game time supplied by _Process.
+        var sample = new FieldSession(content);
+        sample.Play();
+        sample.Pause();
+        for (int tick = 0; tick <= 62; tick++)
+        {
+            if (tick != 0) sample.SingleStep();
+            board.DisplaySample(sample.Observe(new Audience(Perspective.All), 0), .5f);
+            if (tick == 12)
+            {
+                board.LookAtVehicle("A3", new(-14, 6, 9), 51);
+                check(board.HasWake("A3"), "Boat leaves moving foam");
+                await shot("wake");
+            }
+            if (tick == 42)
+            {
+                board.LookAtVehicle("A2", new(9, 4, -11), 53);
+                check(Mathf.Abs(board.Body("A2").Basis.Z.Y) > .10f, "Aircraft banks when changing direction");
+                await shot("bank");
+            }
+            if (tick == 56)
+            {
+                board.LookAtVehicle("A1", new(-7, 2.1f, 5.1f), 49);
+                check(board.WheelGap("A1") < .10f, "Tyres follow triangulated terrain");
+                await shot("truck");
+            }
+        }
+        var scoped = sample.Observe(new Audience(Perspective.Unit, "A1"));
+        board.Present(scoped, "A1", 0);
+        check(board.VisibleIds.SequenceEqual(["A1"]) && !board.HasWake("A3"),
+            "Remove the wake with the hidden actor");
+        board.Overview();
+        Select("A1");
+        board.Visit(false);
+        check(JsonData.Text(game.State) == initial, "Camera and motion effects never feed the simulation");
+        Expand(false);
+        board.Overview();
+    }
+}
+
+internal partial class FieldBoard
+{
+    internal void DisplaySample(SurveyView sample, float fraction)
+    {
+        Present(sample, null, 1);
+        rate = 0;
+        elapsed = (sample.Tick + fraction) / (double)FieldScenario.TickHz;
+        foreach (var actor in actors.Values)
+            if (actor.Model.Visible) Pose(actor);
+        DrawScene();
+    }
+    internal Transform3D Body(string id) => actors[id].Model.Transform;
+    internal bool HasWake(string id) => actors[id].Model.Visible &&
+        actors[id].Effect!.GetShaderParameter("drive").AsSingle() > .1f;
+    internal float WheelGap(string id)
+    {
+        var actor = actors[id];
+        var wheels = actor.Model.GetChild<MultiMeshInstance3D>(0).Multimesh;
+        float gap = 0;
+        for (int i = 0; i < 4; i++)
+        {
+            var point = actor.Model.Transform * (wheels.GetInstanceTransform(i).Origin - Vector3.Up * .427f);
+            gap = Mathf.Max(gap, Mathf.Abs(terrain.Height(point.X, point.Z) - point.Y));
+        }
+        return gap;
+    }
+    internal void LookAtVehicle(string id, Vector3 offset, float fov)
+    {
+        var actor = actors[id];
+        var focus = actor.Model.Position + Vector3.Up * (actor.Layer == "ground" ? 1.2f : actor.Layer == "surface" ? .88f : 0f);
+        Rig.Shot(actor.Model.Position + offset, focus, fov);
+        DrawScene();
+    }
+}
+#endif

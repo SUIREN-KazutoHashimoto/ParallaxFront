@@ -46,7 +46,7 @@ public partial class Main
     private int stageIndex;
     private Control stage = null!, boardHud = null!;
     private Label cameraReadout = null!, compactStatus = null!;
-    private Button overviewButton = null!, freeButton = null!;
+    private Button skimButton = null!, overviewButton = null!, freeButton = null!;
     private Panel compactBar = null!;
     private bool expanded;
 
@@ -63,11 +63,12 @@ public partial class Main
         Rect(boardHud, 0, 0, 1040, 62, strip);
         Rect(boardHud, 0, 0, 5, 62, Mint);
         boardTitle = Text(boardHud, "", 18, 10, 224, 42, 20, White, Bold);
-        boardMode = Text(boardHud, "", 241, 10, 208, 42, 13, Muted, Bold);
-        freeButton = Button(boardHud, "自由", 460, 12, 76, 38, board.FreeCamera, 15, tooltip: "WASD で移動   Q / E で上下");
-        Button(boardHud, "地上", 544, 12, 76, 38, board.Roadside, 15, tooltip: "道路の起点に戻る   R");
-        overviewButton = Button(boardHud, "俯瞰", 628, 12, 76, 38, board.Overview, 15, tooltip: "マップ全体に戻る   Home");
-        followButton = Button(boardHud, "追従", 712, 12, 76, 38, board.Follow, 15, tooltip: "選択した駒に追従   F");
+        boardMode = Text(boardHud, "", 241, 10, 156, 42, 13, Muted, Bold);
+        freeButton = Button(boardHud, "自由", 405, 12, 69, 38, board.FreeCamera, 15, tooltip: "WASD  移動    Q / E  上下    Ctrl＋5〜9  視点を保存    5〜9  呼び出し");
+        Button(boardHud, "道路", 481, 12, 66, 38, board.Roadside, 15, tooltip: "道路の起点に戻る   R");
+        skimButton = Button(boardHud, "地表 G", 554, 12, 77, 38, board.Skim, 15, tooltip: "地表からの高さを保って移動します。Q / E で高さ変更、G で解除");
+        overviewButton = Button(boardHud, "俯瞰", 638, 12, 70, 38, board.Overview, 15, tooltip: "マップ全体に戻る   Home");
+        followButton = Button(boardHud, "追従", 715, 12, 71, 38, board.Follow, 15, tooltip: "選択した駒に追従   F");
         Button(boardHud, "−", 800, 12, 46, 38, () => board.Zoom(.85f), 19);
         Button(boardHud, "+", 853, 12, 46, 38, () => board.Zoom(1 / .85f), 19);
         Button(boardHud, "拡大  Tab", 910, 12, 115, 38, () => Expand(true), 15);
@@ -76,7 +77,7 @@ public partial class Main
         cameraReadout = Text(boardHud, "", 765, 557, 256, 33, 14, Mint, Mono, Right);
         compactBar = Card(stage, 22, 832, 1396, 48, strip);
         compactStatus = Text(compactBar, "", 16, 3, 654, 42, 16, White, Bold);
-        Text(compactBar, "WASD  移動    Q / E  上下    F  追従    H  HUD    Tab  戻る", 710, 3, 656, 42, 15, White, Bold, Right);
+        Text(compactBar, "WASD  移動   Q / E  上下   G  地表   F  追従   H  HUD   Tab  戻る", 710, 3, 656, 42, 15, White, Bold, Right);
         compactBar.Visible = false;
         board.CameraChanged += RefreshCamera;
         GetWindow().FocusExited += board.EndLook;
@@ -90,6 +91,7 @@ public partial class Main
         if (mode != lastMode)
         {
             Paint(freeButton, mode == CameraMode.Free);
+            Paint(skimButton, mode == CameraMode.Surface);
             Paint(overviewButton, mode == CameraMode.Overview);
             Paint(followButton, mode == CameraMode.Follow);
             lastMode = mode;

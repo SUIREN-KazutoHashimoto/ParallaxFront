@@ -23,6 +23,10 @@ internal static partial class Program
         "field run [generation options | --scenario <file> | --draft <file> | --profile <profile>] [--user <user directory> | --root <all mods>] [--auto A,B|none] [--model NAME --port N --timeout S] [--trace <new file>] [--out <new folder>]",
         "field run is unattended. Set scheduled phases to keep or localLlm. --auto controls placement only. --model is required for local inference.",
         "field replay <recording> --verify [--trace <new file>]",
+        "field branch <parent> --tick N --team A --choice score|bonus --out <new folder> [--trace <new file>]",
+        "field compare <first> <second>",
+        "field series [generation options] --runs N --out <new folder>",
+        "field measure [generation options] [--air-width N --air-depth N] [--record <new folder>]",
         "generation options: --preset ground|sea|integrated --width 12..128 --depth 12..128 --land 0..100 --relief 2..24 --seed N --match-seed N --count 1..256"
     ];
     private static readonly string[] GenerationOptions =
@@ -33,6 +37,10 @@ internal static partial class Program
 
     private static object Field(string[] args) => args switch
     {
+        ["branch", var folder, .. var options] => BranchField(folder, options),
+        ["compare", var first, var second] => CompareFields(first, second),
+        ["series", .. var options] => Series(options),
+        ["measure", .. var options] => Measure(options),
         ["generate", .. var options] => GenerateField(Parse(options, [.. GenerationOptions, "--out"])),
         ["empty", .. var options] => EmptyField(Parse(options, "--width", "--depth", "--out")),
         ["draft", .. var options] => SaveFieldDraft(Parse(options, "--scenario", "--name", "--user")),
@@ -102,12 +110,7 @@ internal static partial class Program
         return FieldInfo(s);
     }
 
-    private static ContentLock FieldMods(Dictionary<string, string> opts)
-    {
-        var content = ReadField(opts);
-        if (opts.TryGetValue("--lock", out var file)) OutputFiles.WriteNew(file, JsonData.Write(content.Lock));
-        return content.Lock;
-    }
+    private static ContentLock FieldMods(Dictionary<string, string> opts) => SaveLock(ReadField(opts).Lock, opts);
 
     private static LocalSettings ModelOptions(Dictionary<string, string> opts) =>
         new(opts.GetValueOrDefault("--model") ?? "", Number(opts, "--port", 11434), Number(opts, "--timeout", 60));
@@ -146,8 +149,9 @@ internal static partial class Program
 
     private static object RunField(Dictionary<string, string> opts)
     {
-        if (opts.TryGetValue("--out", out var folder)) OutputFiles.RequireUnused(folder);
-        if (opts.TryGetValue("--trace", out var tracePath)) OutputFiles.RequireUnused(tracePath);
+        var matchId = Guid.NewGuid();
+        string output = opts.GetValueOrDefault("--out") ?? Path.Combine(Product.UserDirectory, "fields", matchId.ToString("N"));
+        CheckRecordingPaths(output, opts.GetValueOrDefault("--trace"));
         var source = ReadField(opts);
         // Reject an unattended manual wait or missing phase model before contacting the placement provider.
         FieldSession.ValidateUnattended(source.Draft);
@@ -155,9 +159,7 @@ internal static partial class Program
         using var chat = settings == null ? null : new OllamaChat(settings);
         var content = PlaceField(opts, source, out int placementCalls);
         string? modelId = settings?.ModelId ?? (placementCalls > 0 ? ModelOptions(opts).ModelId : null);
-        var session = new FieldSession(content, modelId: modelId);
-        string output = opts.GetValueOrDefault("--out") ?? Path.Combine(Product.UserDirectory, "fields", session.Id.ToString("N"));
-        OutputFiles.RequireUnused(output);
+        var session = new FieldSession(content, matchId, modelId);
         using var trace = TraceFile(opts);
         var store = new FieldRecording(output, session);
         Capture(trace, session.State);
@@ -183,6 +185,7 @@ internal static partial class Program
     private static FileStream? TraceFile(Dictionary<string, string> opts)
     {
         if (!opts.TryGetValue("--trace", out var path)) return null;
+        OutputFiles.RequireUnused(path);
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
         return new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read);
     }

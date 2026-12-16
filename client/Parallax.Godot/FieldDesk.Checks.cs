@@ -69,6 +69,7 @@ internal partial class FieldDesk
                 Expand(false);
                 Press(overview);
             }
+            await CheckCamera(Require, Shot);
             Press(presets[1]);
             Require(!view.Units.Any(u => u.Layer == "ground") && view.Units.Any(u => u.Layer == "air"), "Sea with air");
             await Shot("sea-preset");
@@ -112,7 +113,7 @@ internal partial class FieldDesk
             game.Advance(TimeSpan.FromSeconds(3));
             Arrived();
             Require(game.Tick == 139 && view.Units.Length == 8 && board.VisibleIds.Length == 8, "4x progress, all teams");
-            await Shot("match");
+            await Shot("field-match");
             game.Finish();
             Arrived();
             Require(saved != null && File.Exists(Path.Combine(saved, "match.json")), "Complete verified recording");
@@ -172,6 +173,7 @@ internal partial class FieldDesk
             Prepare(library.BuiltIn("integrated"));
             await CheckEditor(Press, Require, Shot);
             await CheckPhases(Press, Require, Shot);
+            await CheckBranches(Press, Require, Shot);
             OutputFiles.WriteNew(Path.Combine(output, "fields.json"), JsonData.Write(new
             {
                 build = Product.Build, passed = true, checks, game.Result, game.State.Teams

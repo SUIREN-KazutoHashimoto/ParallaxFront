@@ -211,6 +211,27 @@ def generate_and_record(entry, native, out, report):
         p0 = run("replay", root / "p0", "--verify")
         check(p0["verified"] and p0["states"] == 91, "Marker-v1 regression")
         report["markerStates"] = p0["states"]
+        output_paths(root, run, record)
+
+
+def output_paths(root, run, record):
+    def snapshot():
+        return {p: digest(p) if p.is_file() else None for folder in (record, root / "p0")
+                for p in folder.rglob("*")}
+
+    before = snapshot()
+    for command in (("run",), ("field", "run", "--auto", "A")):
+        for output, trace in (("reject", "reject/trace"), ("reject/child", "reject"), ("reject", "reject")):
+            error = run(*command, "--out", output, "--trace", trace, exit_code=2)
+            check(error["code"] == "PATH" and not list(root.glob("reject*")),
+                  "Overlapping outputs were not rejected before setup")
+    for args in (("field", "replay", record, "--verify", "--trace", record / "new/trace"),
+                 ("field", "run", "--out", "p0/content/new"),
+                 ("run", "--out", "reject", "--trace", record / "new/trace"),
+                 ("field", "mods", "validate", "--lock", "p0/new/lock"),
+                 ("field", "empty", "--width", 12, "--depth", 12, "--out", record / "new/grid")):
+        check(run(*args, exit_code=2)["code"] == "PATH", "Recording accepted a new output")
+    check(before == snapshot() and not list(root.glob("reject*")), "Protected recording or output changed")
 
 
 def replay_without_packs(entry, native, out, report):
@@ -251,6 +272,13 @@ def replay_without_packs(entry, native, out, report):
         check(mismatch["target"] == "checks.ndjson" and mismatch["tick"] == bad["tick"],
               "The first bad checkpoint was not identified")
         report["firstBadTick"] = mismatch["tick"]
+        rows[1] = compact({"tick": bad["tick"]})
+        checks.write_bytes(b"\n".join(rows) + b"\n")
+        header["files"]["checks.ndjson"] = digest(checks)
+        (record / "match.json").write_bytes(compact(header))
+        malformed = run("field", "replay", record, "--verify", exit_code=3)
+        check(malformed["target"] == "checks.ndjson" and malformed["tick"] == bad["tick"]
+              and malformed["actual"] == "malformed row", "Malformed checkpoint misreported as a phase error")
 
 
 def main():

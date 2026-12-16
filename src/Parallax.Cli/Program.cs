@@ -39,7 +39,9 @@ internal static partial class Program
         }
         catch (ValidationError e)
         {
-            return Error(2, new { e.Code, e.PackId, e.File, e.JsonPath, detail = e.Message });
+            // A failed local connection is distinct from an invalid placement proposal.
+            int exit = e.Code is "DISCONNECTED" or "HTTP" or "TIMEOUT" ? 4 : 2;
+            return Error(exit, new { e.Code, e.PackId, e.File, e.JsonPath, detail = e.Message });
         }
         catch (ReplayError e)
         {
@@ -127,11 +129,33 @@ internal static partial class Program
         return ReadInput(() => source.Resolve(PackResolver.LoadProfile(profile)));
     }
 
-    private static ContentLock Mods(Dictionary<string, string> options)
+    private static ContentLock Mods(Dictionary<string, string> options) => SaveLock(Resolve(options).Lock, options);
+
+    private static ContentLock SaveLock(ContentLock data, Dictionary<string, string> options)
     {
-        var content = Resolve(options);
-        if (options.TryGetValue("--lock", out var file)) OutputFiles.WriteNew(file, JsonData.Write(content.Lock));
-        return content.Lock;
+        if (options.TryGetValue("--lock", out var file))
+        {
+            OutputFiles.RequireUnused(file);
+            OutputFiles.WriteNew(file, JsonData.Write(data));
+        }
+        return data;
+    }
+
+    private static void CheckRecordingPaths(string output, string? trace)
+    {
+        static bool ContainsPath(string folder, string target)
+        {
+            string relative = Path.GetRelativePath(folder, target);
+            return !Path.IsPathRooted(relative) && relative != ".."
+                && !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal);
+        }
+
+        // Check both directions before opening a trace, creating a record or requesting placement.
+        OutputFiles.RequireUnused(output);
+        if (trace == null) return;
+        OutputFiles.RequireUnused(trace);
+        if (Path.GetFileName(trace) is "" or "." or ".." || ContainsPath(output, trace) || ContainsPath(trace, output))
+            throw new ValidationError("PATH", "Choose a separate trace file outside the new recording.");
     }
 
     private static object Run(Dictionary<string, string> options)
@@ -139,7 +163,7 @@ internal static partial class Program
         var session = new MatchSession(Resolve(options));
         string output = options.GetValueOrDefault("--out") ?? Path.Combine(Product.UserDirectory, "matches", session.Id.ToString("N"));
         string? trace = options.GetValueOrDefault("--trace");
-        if (trace != null) OutputFiles.RequireUnused(trace);
+        CheckRecordingPaths(output, trace);
         var store = new ReplayStore(output, session);
         session.Finish();
         store.Commit();

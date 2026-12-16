@@ -13,14 +13,14 @@ public sealed class DraftStore(FieldLibrary library)
     {
         FieldValidator.ValidateShape(draft);
         RequireName(name);
-        Directory.CreateDirectory(library.Drafts);
-        BoundedFiles.NoLinks(library.Drafts);
         string id = "draft-" + Guid.NewGuid().ToString("N");
         string path = BoundedFiles.Inside(library.Drafts, name + ".json");
         var copy = new DraftDocument(1, name, origin.Lock, draft with { ScenarioId = id });
         byte[] bytes = JsonData.Write(copy);
         if (bytes.Length > BoundedFiles.DataLimit) throw new ValidationError("SIZE", "Draft is too large.");
         OutputFiles.RequireUnused(path);
+        Directory.CreateDirectory(library.Drafts);
+        BoundedFiles.NoLinks(library.Drafts);
         var temporary = path + ".partial-" + Guid.NewGuid().ToString("N");
         OutputFiles.WriteNew(temporary, bytes);
         try { File.Move(temporary, path); }

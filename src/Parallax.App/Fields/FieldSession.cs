@@ -33,7 +33,7 @@ public sealed partial class FieldSession
     public bool IsReplay { get; }
     public SurveyResult? Result => State.Result;
 
-    public FieldSession(FieldContent content, Guid? id = null, string? modelId = null)
+    public FieldSession(FieldContent content, Guid? id = null, string? modelId = null, FieldBranch? origin = null)
     {
         Id = id ?? Guid.NewGuid();
         if (modelId != null && (modelId.Length != 64 || !modelId.All(char.IsAsciiHexDigitLower)))
@@ -42,7 +42,10 @@ public sealed partial class FieldSession
         Content = content;
         var initial = SurveyBoard.Initial(FieldValidator.Validate(Scenario));
         State = initial.State;
-        schedule = [.. Scenario.PhaseTimesSeconds.Select(seconds => (long)seconds * FieldScenario.TickHz)];
+        Origin = origin;
+        if (origin != null) RegisterChanges(origin);
+        originalTimes = Scenario.PhaseTimesSeconds.Select(t => (long)t * FieldScenario.TickHz).ToHashSet();
+        schedule = [.. originalTimes.Concat(changes.Keys.Select(k => k.Tick)).Distinct().Order()];
         events = [.. initial.Events];
         Checkpoint();
     }
@@ -53,6 +56,9 @@ public sealed partial class FieldSession
         IsReplay = true;
         Id = finished.Id;
         ModelId = finished.ModelId;
+        Origin = finished.Origin;
+        originalTimes = finished.originalTimes;
+        changes = finished.changes;
         Content = finished.Content;
         events = finished.events;
         checkpoints = finished.checkpoints;

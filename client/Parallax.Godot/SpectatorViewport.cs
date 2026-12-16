@@ -47,6 +47,17 @@ internal abstract partial class SpectatorViewport : Control
     }
 
     public void Overview() { Rig.Overview(); DrawScene(); }
+    public void Skim() { Rig.Skim(); DrawScene(); }
+    public bool CameraKey(InputEventKey key, Action<string> notify)
+    {
+        if (key.Keycode == Key.G && !key.CtrlPressed) { Skim(); return true; }
+        if (key.Keycode < Key.Key5 || key.Keycode > Key.Key9 || key.AltPressed || key.MetaPressed) return false;
+        int index = (int)key.Keycode - (int)Key.Key0;
+        string message = Rig.Viewpoint(index, key.CtrlPressed);
+        if (message.Length > 0) notify(message);
+        DrawScene();
+        return true;
+    }
     public void FreeCamera() { Rig.Free(); DrawScene(); }
     public void Zoom(float ratio) { Rig.Zoom(ratio); DrawScene(); }
     protected abstract void Hit(Vector2 point);

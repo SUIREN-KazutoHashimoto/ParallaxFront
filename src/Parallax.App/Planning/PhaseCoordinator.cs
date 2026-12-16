@@ -30,6 +30,7 @@ internal sealed class PhaseCoordinator
         bool valid = q.Source switch
         {
             "keep" => answer.Reason == "keep",
+            "branch" => answer.Reason == "ok" && answer.Choice is "score" or "bonus",
             "manual" => answer.Reason is "ok" or "skip",
             "localLlm" => answer.Reason is "ok" or "invalid" or "timeout" or "disconnected" or "stale",
             _ => false

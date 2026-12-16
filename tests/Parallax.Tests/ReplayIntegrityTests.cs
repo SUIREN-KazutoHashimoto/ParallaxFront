@@ -39,6 +39,28 @@ public sealed class ReplayIntegrityTests : IDisposable
 
     private void Rehash(string name) => EditHeader(h => h["files"]![name] = Hash(Saved(name)));
 
+    [Theory]
+    [InlineData("match.json")]
+    [InlineData("mods.lock.json")]
+    [InlineData("initial.json")]
+    public void NestedOutputIsRejectedEvenInADamagedRecording(string removed)
+    {
+        Record();
+        File.Move(Saved(removed), box.At("missing"));
+        var error = Assert.Throws<ValidationError>(() => new ReplayStore(Saved("new/copy"), NewMatch()));
+        Assert.Equal("PATH", error.Code);
+        Assert.False(Directory.Exists(Saved("new")));
+    }
+
+    [Fact]
+    public void UnrelatedMatchJsonDoesNotBlockNewRecordings()
+    {
+        File.WriteAllText(box.At("match.json"), "{}");
+        var session = Record();
+        Assert.Equal(session.Id, ReplayStore.Verify(Folder).Id);
+        Assert.Equal("{}", File.ReadAllText(box.At("match.json")));
+    }
+
     [Fact]
     public void ManualPlacementAndFrozenContentSurviveUpdateAndRemoval()
     {

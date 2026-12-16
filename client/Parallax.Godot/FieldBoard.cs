@@ -8,13 +8,15 @@ namespace Parallax.Client;
 /// <summary>Only the projected view feeds the moving models, public markers and pick targets.</summary>
 internal partial class FieldBoard : SpectatorViewport
 {
-    private sealed class Actor(Node3D model, string layer, Color color)
+    private sealed class Actor(Node3D model, string layer, Color color, ShaderMaterial? effect)
     {
         public readonly Node3D Model = model;
         public readonly Color Accent = color;
         public readonly string Layer = layer;
         public Vector3 Start, Target;
-        public float Fraction = 1, Seconds, Yaw, TargetYaw, Travel;
+        public readonly ShaderMaterial? Effect = effect;
+        public double Departed;
+        public float Fraction = 1, Seconds, StartYaw, TargetYaw;
     }
 
     private readonly Dictionary<string, Actor> actors = new(StringComparer.Ordinal);
@@ -99,21 +101,20 @@ internal partial class FieldBoard : SpectatorViewport
             if (actor.Layer == unit.Layer && actor.Accent == team) return actor;
             Remove(unit.Id);
         }
-        var model = unit.Layer is "surface" or "underwater"
-            ? VehicleModels.Marine(unit.Layer == "underwater", team, terrain.Grain)
-            : VehicleModels.Create(unit.Layer == "air", team, terrain.Grain);
+        var model = VehicleModels.Field(unit.Layer, team, terrain.Grain, out var effect);
         scene.AddChild(model);
         model.Visible = false;
-        return actors[unit.Id] = new Actor(model, unit.Layer, team);
+        return actors[unit.Id] = new Actor(model, unit.Layer, team, effect);
     }
 
     public void Present(SurveyView next, string? selection, float speed)
     {
-        bool moving = view != null && speed > 0 && next.Tick >= view.Tick;
+        long advance = view == null ? -1 : next.Tick - view.Tick;
+        bool moving = speed > 0 && advance >= 0;
         bool reseat = selected != selection && Following;
         selected = selection;
         view = next;
-        elapsed = next.Tick / (double)FieldScenario.TickHz;
+        if (!moving || advance != 0) elapsed = next.Tick / (double)FieldScenario.TickHz;
         rate = speed;
         var ids = next.Units.Select(u => u.Id).ToHashSet(StringComparer.Ordinal);
         foreach (var (id, actor) in actors) if (!ids.Contains(id)) actor.Model.Visible = false;
@@ -122,19 +123,25 @@ internal partial class FieldBoard : SpectatorViewport
             var actor = Resolve(unit);
             var target = terrain.At(unit.Position);
             var travel = target - actor.Target;
-            if (actor.Model.Visible && travel.LengthSquared() > .01f)
-                actor.TargetYaw = -Mathf.Atan2(travel.Z, travel.X);
-            if (!moving || !actor.Model.Visible)
+            bool discontinuity = !actor.Model.Visible || advance < 0 || advance > movement[unit.Type]
+                || Mathf.Abs(travel.X) + Mathf.Abs(travel.Z) > Archipelago.Spacing + .01f;
+            if (!moving || discontinuity)
             {
+                // Do not draw a route from an earlier perspective, a seek or a previous setup.
                 actor.Start = actor.Target = target;
                 actor.Fraction = 1;
-                actor.Yaw = actor.TargetYaw;
+                if (discontinuity || next.Tick == 0) actor.TargetYaw = 0;
+                else if (travel.X != 0 || travel.Z != 0) actor.TargetYaw = -Mathf.Atan2(travel.Z, travel.X);
+                actor.StartYaw = actor.TargetYaw;
             }
             else if (actor.Target != target)
             {
-                actor.Start = actor.Model.Position;
+                actor.Start = actor.Target;
+                actor.StartYaw = actor.TargetYaw;
+                if (travel.X != 0 || travel.Z != 0) actor.TargetYaw = -Mathf.Atan2(travel.Z, travel.X);
                 actor.Target = target;
                 actor.Fraction = 0;
+                actor.Departed = elapsed;
                 actor.Seconds = movement[unit.Type] / (float)FieldScenario.TickHz;
             }
             actor.Model.Visible = true;
@@ -143,36 +150,6 @@ internal partial class FieldBoard : SpectatorViewport
         if (Following && (selected == null || !ids.Contains(selected))) Rig.Free();
         if (reseat && Following) Visit(true);
         DrawScene();
-    }
-
-    private void Pose(Actor actor)
-    {
-        var model = actor.Model;
-        var position = actor.Start.Lerp(actor.Target, actor.Fraction);
-        float tilt = 0, roll = 0;
-        if (actor.Layer == "ground")
-        {
-            float Sample(Vector3 p) => terrain.Height(p.X, p.Z);
-            var ahead = new Vector3(Mathf.Cos(actor.Yaw), 0, -Mathf.Sin(actor.Yaw));
-            var across = ahead.Cross(Vector3.Up);
-            float front = Sample(position + ahead * 1.45f), rear = Sample(position - ahead * 1.45f);
-            tilt = Mathf.Atan2(front - rear, 2.9f);
-            roll = Mathf.Atan2(Sample(position - across) - Sample(position + across), 2f);
-            position.Y = Mathf.Max(Sample(position) - .04f, (front + rear) * .5f);
-        }
-        else if (actor.Layer == "underwater")
-            position.Y = Mathf.Clamp(position.Y, terrain.Height(position.X, position.Z) + .8f, terrain.Sea - .8f);
-        else if (actor.Layer == "air")
-            position.Y = Mathf.Max(position.Y, terrain.Height(position.X, position.Z) + .9f);
-        model.Rotation = new(roll, actor.Yaw, tilt);
-        if (actor.Layer is "surface" or "underwater")
-            VehicleModels.AnimateMarine(model, actor.Layer == "underwater", elapsed, actor.Fraction < 1);
-        else
-        {
-            if (actor.Fraction < 1) actor.Travel += model.Position.DistanceTo(position);
-            VehicleModels.Animate(model, actor.Layer == "air", actor.Travel, elapsed);
-        }
-        model.Position = position;
     }
 
     public void Visit(bool follow)
@@ -199,14 +176,12 @@ internal partial class FieldBoard : SpectatorViewport
         {
             var dt = (float)delta * rate;
             elapsed = Math.Min(elapsed + dt, (view.Tick + 1) / (double)FieldScenario.TickHz);
-            foreach (var actor in actors.Values)
+            foreach (var (id, actor) in actors)
             {
-                if (!actor.Model.Visible) continue;
-                if (actor.Fraction < 1)
-                {
-                    actor.Fraction = Mathf.Min(1, actor.Fraction + dt / actor.Seconds);
-                    actor.Yaw = Mathf.LerpAngle(actor.Yaw, actor.TargetYaw, Mathf.Min(1, dt * 11));
-                }
+                if (!actor.Model.Visible || actor.Layer == "ground" && actor.Fraction >= 1) continue;
+                // On large boards distant machinery only needs the poses submitted by Present.
+                if (actors.Count > 32 && id != selected && camera.Position.DistanceSquaredTo(actor.Target) > 22500)
+                    continue;
                 Pose(actor);
             }
             changed = true;

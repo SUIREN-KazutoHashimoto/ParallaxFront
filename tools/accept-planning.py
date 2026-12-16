@@ -241,7 +241,8 @@ def invoke(cli, root, report, label, args, scenario=None, teams=(), mode="ok", e
     if mode == "interrupt":
         require(child.returncode != 0 and not stdout, "Interrupted command succeeded")
     else:
-        require(child.returncode == (2 if error else 0), "Unexpected CLI exit code")
+        expected_exit = 4 if error in ("DISCONNECTED", "HTTP", "TIMEOUT") else 2 if error else 0
+        require(child.returncode == expected_exit, "Unexpected CLI exit code")
         output = json.loads(stderr if error else stdout)
         if error:
             require(output["code"] == error and not stdout, "Unexpected rejection reason")
