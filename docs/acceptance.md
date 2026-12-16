@@ -79,6 +79,8 @@ P4-r3 では、再生時に直近の移動方向も確認しました。停止�
 
 [`RewindThenStepMatchesForwardPlaybackEvenBetweenMovementTicks` と分岐の確認](../tests/Parallax.Tests/Fields/HeadingTests.cs) ／ [T pauses replay・Rewind into a stopped interval](../client/Parallax.Godot/FieldDesk.Checks.cs) ／ [Held climb and keyboard look agree at 2 and 10 fps](../client/Parallax.Godot/FieldDesk.CameraChecks.cs)
 
+P4-r4 では、対地高度 45 cm の視点を保存し、上空から戻ったあとも、試合を開始せずに同じ高さで横移動を続けられました。初期位置の駒について、接近する構図を変える前後で観戦用の状態が一致しました。[低い視点での試験](P4-validation.md) に結果を記載しています。
+
 ## MOD の切替・保護
 
 ### T10　R07　配色と終了時刻の切替
