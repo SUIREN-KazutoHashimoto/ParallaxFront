@@ -10,6 +10,7 @@ internal static class Meadow
     {
         var random = new Random(7861);
         var clump = Clump(random);
+        world.AddWind((ShaderMaterial)clump.SurfaceGetMaterial(0));
         Mesh stone = new SphereMesh { Radius = 1, Height = 2, RadialSegments = 6, Rings = 2,
             Material = new StandardMaterial3D { VertexColorUseAsAlbedo = true, Roughness = 1, MetallicSpecular = .12f } };
         float Pick(float min, float max) => Mathf.Lerp(min, max, random.NextSingle());
@@ -79,9 +80,9 @@ internal static class Meadow
             float angle = random.NextSingle() * Mathf.Tau;
             var direction = new Vector3(Mathf.Cos(angle), 0, Mathf.Sin(angle));
             var root = direction * random.NextSingle() * .38f;
-            var width = new Vector3(-direction.Z, 0, direction.X) * (.005f + random.NextSingle() * .013f);
+            var width = new Vector3(-direction.Z, 0, direction.X) * (.003f + random.NextSingle() * .0058f);
             var stalk = Vector3.Up * (.11f + .28f * random.NextSingle());
-            var tip = root + direction * .16f + stalk;
+            var tip = root + direction * .12f + stalk;
             var normal = (Vector3.Up + direction * .48f).Normalized();
             int a = vertices.Count;
             vertices.AddRange([root - width, root + width, tip]);

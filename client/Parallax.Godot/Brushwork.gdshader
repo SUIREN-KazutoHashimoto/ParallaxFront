@@ -6,6 +6,8 @@ uniform bool glass = false;
 uniform bool wheels = false;
 uniform bool field_detail = false;
 uniform bool road = false;
+uniform bool night = false;
+uniform float waterline = -512.;
 varying vec3 local;
 
 void vertex() {
@@ -48,6 +50,24 @@ void fragment() {
             METALLIC = .23;
             SPECULAR = .52;
             EMISSION = tint * (.054 * (1. - window));
+            if (road) {
+                if (local.x > 2.1 && local.y > .78) {
+                    float reflector = .81 + .19 * cos(local.z * 199.);
+                    ALBEDO *= reflector;
+                    EMISSION = tint * reflector * (night ? 2.9 : .13);
+                } else if (local.x < -2.12) {
+                    EMISSION += tint * (night ? .72 : .04);
+                } else if (window > .8) {
+                    // A dark interior and reflected horizon give angled laminated glass depth.
+                    float interior = smoothstep(1.21, 1.73, local.y);
+                    float band = smoothstep(1.72, 1.85, local.y);
+                    ALBEDO *= (.69 + .31 * interior) * (1. - .24 * band);
+                    float dust = smoothstep(.63,.83,grit) * .063 * detail;
+                    ALBEDO += vec3(.66,.54,.38) * dust;
+                    ROUGHNESS = .13 + .085 * wear + .16 * dust;
+                    METALLIC = .28;
+                }
+            }
         } else {
             float coat = .68 + .16 * variation + .25 * wear + .18 * fine + .09 * grit;
             float dirt = road ? 1. - smoothstep(.18, 1.27, local.y + .32 * (wear - .5)) : .0;
@@ -59,5 +79,13 @@ void fragment() {
             SPECULAR = wheels ? .13 : .31;
             NORMAL = normalize(NORMAL + vec3(grit - .5, wear - .5, fine - .5) * detail * (wheels ? .084 : .032));
         }
+    }
+    if (waterline > -500. && CAMERA_POSITION_WORLD.y >= waterline) {
+        float depth = waterline - (INV_VIEW_MATRIX * vec4(VERTEX, 1.)).y;
+        float tint_amount = 1. - exp(-1.9 * max(0., depth));
+        ALBEDO = mix(ALBEDO, vec3(.042,.205,.25), tint_amount * .92);
+        METALLIC *= 1. - tint_amount;
+        SPECULAR *= 1. - tint_amount;
+        EMISSION *= 1. - tint_amount;
     }
 }

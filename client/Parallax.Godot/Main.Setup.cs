@@ -64,7 +64,7 @@ public partial class Main
         Rect(boardHud, 0, 0, 5, 62, Mint);
         boardTitle = Text(boardHud, "", 18, 10, 224, 42, 20, White, Bold);
         boardMode = Text(boardHud, "", 241, 10, 156, 42, 13, Muted, Bold);
-        freeButton = Button(boardHud, "自由", 405, 12, 69, 38, board.FreeCamera, 15, tooltip: "WASD  移動    Q / E  上下    Ctrl＋5〜9  視点を保存    5〜9  呼び出し");
+        freeButton = Button(boardHud, "自由", 405, 12, 69, 38, board.FreeCamera, 15, tooltip: "WASD  移動    Q / E  上下    Ctrl＋5〜9  視点を保存    5〜9  呼び出し    Shift＋5〜9  滑らかに移動");
         Button(boardHud, "道路", 481, 12, 66, 38, board.Roadside, 15, tooltip: "道路の起点に戻る   R");
         skimButton = Button(boardHud, "地表 G", 554, 12, 77, 38, board.Skim, 15, tooltip: "地表からの高さを保って移動します。Q / E で高さ変更、G で解除");
         overviewButton = Button(boardHud, "俯瞰", 638, 12, 70, 38, board.Overview, 15, tooltip: "マップ全体に戻る   Home");
@@ -73,11 +73,11 @@ public partial class Main
         Button(boardHud, "+", 853, 12, 46, 38, () => board.Zoom(1 / .85f), 19);
         Button(boardHud, "拡大  Tab", 910, 12, 115, 38, () => Expand(true), 15);
         Rect(boardHud, 0, 551, 1040, 47, strip);
-        Text(boardHud, "WASD  移動    Q / E  上下    右ドラッグ  見回す    Shift  高速    H  表示切替", 16, 557, 735, 33, 14, White);
+        Text(boardHud, "WASD  移動    Q / E  上下    右ドラッグ  見回す    Shift  高速    H  表示    M  音    F2  画質", 16, 557, 735, 33, 14, White);
         cameraReadout = Text(boardHud, "", 765, 557, 256, 33, 14, Mint, Mono, Right);
         compactBar = Card(stage, 22, 832, 1396, 48, strip);
         compactStatus = Text(compactBar, "", 16, 3, 654, 42, 16, White, Bold);
-        Text(compactBar, "WASD  移動   Q / E  上下   G  地表   F  追従   H  HUD   Tab  戻る", 710, 3, 656, 42, 15, White, Bold, Right);
+        Text(compactBar, "WASD  移動   Q / E  上下   G  地表   F  追従   M 音   H  HUD   Tab  戻る", 710, 3, 656, 42, 15, White, Bold, Right);
         compactBar.Visible = false;
         board.CameraChanged += RefreshCamera;
         GetWindow().FocusExited += board.EndLook;
@@ -140,9 +140,9 @@ public partial class Main
         clock.Text = $"{(game.Scenario.Limit - frame.Tick) / 10d:00.0} s";
         boardTitle.Text = game.Scenario.Id switch
         {
-            "boundary" => "境界線", "late-bell" => "遅れて届く合図", var id => Short(id, 25)
+            "boundary" => "境界線", "late-bell" => "遅れて届く合図", var id => Short(id, 15)
         };
-        boardMode.Text = (game.IsReplay ? "REPLAY" : "FIELD  01") + "    /    " + game.Scenario.Id.ToUpperInvariant();
+        boardMode.Text = (game.IsReplay ? "REPLAY" : "FIELD") + "  /  " + Short(game.Scenario.Id.ToUpperInvariant(), 9);
         recordsButton.Disabled = !editing && !game.IsReplay && game.Result == null;
         recordsButton.Text = game.IsReplay ? "再生を終了" : "記録を開く";
         followButton.Disabled = selected == null;

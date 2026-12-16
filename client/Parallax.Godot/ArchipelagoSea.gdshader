@@ -3,8 +3,22 @@ render_mode cull_disabled, depth_draw_never, diffuse_burley, specular_schlick_gg
 
 uniform sampler2D grain : filter_linear_mipmap, repeat_enable;
 uniform float sea_level;
+uniform float display_time;
 uniform float daylight;
 uniform float wind;
+uniform vec3 sun_dir;
+
+// Short circular capillary waves left by a shower, in a staggered world-space lattice.
+vec2 ripples(vec2 p, float t) {
+    vec2 id = floor(p);
+    vec2 hash = fract(vec2(dot(id, vec2(.3587, .8251)), dot(id, vec2(.4637, .1175))));
+    float age = fract(t * 2.16 + hash.x * 19. + hash.y * 4.);
+    vec2 offset = fract(p) - (.31 + .38 * hash);
+    float distance_m = length(offset);
+    float radius = distance_m - age * .264;
+    float ridge = cos(radius * 105.) * (1. - smoothstep(.012, .055, abs(radius)));
+    return ridge * offset / max(.025, distance_m) * (1. - age);
+}
 varying vec3 water_position;
 varying float water_depth;
 
@@ -22,7 +36,7 @@ void fragment() {
     float range_m = max(length(eye), .01);
     float angle = clamp(abs(eye.y) / range_m, 0., 1.);
     float grazing = pow(1. - angle, 3.);
-    float t = TIME * (.53 + wind * .84);
+    float t = display_time * (.53 + wind * .84);
     vec2 swell = mat2(vec2(.8, .6), vec2(-.6, .8)) * p;
     float trough = texture(grain, p * .0014 + vec2(t * .0014, -.31)).r;
     float chop = texture(grain, swell * vec2(.038, .012) - t * .013).r;
@@ -31,6 +45,11 @@ void fragment() {
         texture(grain, swell * vec2(.32, .11) - .031 * t).r);
     vec2 slope = (vec2(chop, surge) - .5) * (.29 + .26 * wind)
         + (detail - .5) * (.14 + .25 * wind);
+    float shower = smoothstep(.65, .98, wind);
+    if (wind > .65 && range_m < 32.) {
+        slope += (ripples(p * 1.86, display_time) + ripples(p * 2.23 + .421, display_time + .42))
+            * .225 * (1. - smoothstep(12., 32., range_m));
+    }
     vec3 wave = normalize(vec3(slope.x, 1., slope.y));
     bool below = eye.y < 0.;
     NORMAL = (VIEW_MATRIX * vec4(below ? -wave : wave, 0.)).xyz;
@@ -40,7 +59,8 @@ void fragment() {
     vec3 lagoon = mix(vec3(.145, .66, .60), vec3(.025, .292, .43), shelf);
     vec3 body = lagoon * (.74 + .48 * trough + .15 * (surge - .5));
     vec3 skyline = mix(vec3(.46, .67, .81), vec3(.49, .57, .62), wind);
-    body = mix(body, skyline, grazing * .71);
+    body = mix(body, skyline, grazing * .74);
+    body = mix(body, vec3(.185,.295,.345) * (.83 + .43 * chop), shower * .57);
     // A broken, moving foam line follows the true intersection with the sand.
     float breaker = depth + .79 * (surge - .5) + .21 * sin(1.7 * t + chop * 7.);
     float lace = 1. - smoothstep(.065, .62, breaker + .62 * (detail.x - .5));
@@ -55,6 +75,12 @@ void fragment() {
     ROUGHNESS = mix(.12 + .14 * wind + .055 * chop, .66, foam);
     SPECULAR = .47;
     EMISSION = body * (.07 + .07 * daylight);
-    float opacity = below ? .58 : .34 + .24 * shelf + .35 * grazing;
+    if (!below) {
+        vec3 mirror = reflect(-eye / range_m, wave);
+        float shine = max(0., dot(mirror, sun_dir));
+        EMISSION += daylight * (1. - shower) * vec3(1., .82, .62) * (1. - foam)
+            * (.12 * pow(shine, 37.) + 1.35 * pow(shine, 880.));
+    }
+    float opacity = below ? .65 : clamp(.42 + .46 * shelf + .43 * grazing + .16 * shower, .0, .98);
     ALPHA = mix(opacity, .91, foam);
 }

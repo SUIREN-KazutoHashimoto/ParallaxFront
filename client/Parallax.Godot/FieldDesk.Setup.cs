@@ -35,8 +35,11 @@ internal partial class FieldDesk
         start = Button(side, "試合を開始   →", 20, 703, 320, 56, () => Guard(Start), 20, true);
         conditions = Text(side, "", 20, 665, 320, 31, 14, Muted, Normal, Center);
         Text(lower, "観戦ガイド", 20, 15, 180, 34, 18, Mint, Bold);
+        Text(lower, "Shift ＋ R  接近     /     Shift ＋ Home  上空へ", 189, 14, 377, 33, 14, Muted);
+        Button(lower, "画質   F2", 601, 12, 121, 37, () => board.CycleQuality(text => Notify(text)), 14,
+            tooltip: "標準 → 高精細 → 軽量。地形の高さや選択範囲は変わりません");
         Text(lower, "WASD  移動      Q / E  下降・上昇      Shift  高速      Ctrl  微速      右ドラッグ  見回す", 20, 54, 704, 33, 15);
-        Text(lower, "ホイール  ズーム      中ドラッグ  平行移動      Home  全景      H  表示切替      F11  全画面", 20, 98, 720, 32, 15, Muted);
+        Text(lower, "ホイール  ズーム    中ドラッグ  平行移動    Home  全景    H  表示    M  音    F11  全画面", 20, 98, 720, 32, 15, Muted);
         Rect(lower, 745, 21, 1, 118, Line);
         selection = Text(lower, "", 763, 14, 236, 31, 16, White, Bold, Center);
         Button(lower, "‹", 764, 53, 47, 40, () => Cycle(-1), 20);

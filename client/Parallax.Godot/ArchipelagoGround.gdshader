@@ -3,6 +3,7 @@ render_mode diffuse_burley, specular_schlick_ggx;
 
 uniform sampler2D grain : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform float sea_level;
+uniform float display_time;
 uniform float rain;
 uniform bool outcrop = false;
 varying vec3 world;
@@ -47,15 +48,18 @@ void fragment() {
     float deep = 1. - exp(-.19 * max(0., -h));
     vec3 submerged = mix(base * vec3(.49, .81, .82), vec3(.028, .16, .21) * grain_light, deep);
     if (h < 0.) {
-        vec2 drift = vec2(.012, -.016) * TIME;
+        vec2 drift = vec2(.012, -.016) * display_time;
         float glint = texture(grain, p * .098 + drift + .035 * stones).r;
         float bands = 1. - smoothstep(.009, .071, abs(glint - .47));
         submerged *= 1. + .26 * bands * (1. - deep);
     }
     vec3 ground = mix(base, submerged, water);
-    ALBEDO = ground * (1. - rain * .17) * (.82 + .24 * broad);
-    ROUGHNESS = mix(.93, .60, max(rain, water));
-    SPECULAR = .054 + .13 * rain;
+    float puddle = rain * (1. - smoothstep(.004,.065,incline)) *
+        smoothstep(.523,.674, cover + .23 * (grit - .5)) * smoothstep(0., .21, h);
+    ALBEDO = ground * (1. - rain * .18 - .15 * puddle) * (.82 + .24 * broad);
+    ROUGHNESS = mix(mix(.93, .56, max(rain, water)), .152, puddle);
+    SPECULAR = .054 + .13 * rain + .39 * puddle;
     vec3 bump = vec3(grit - .5, 0., sand - .5) * (outcrop ? .52 : .28);
+    bump *= (1. - .84 * puddle);
     NORMAL = normalize(NORMAL + (VIEW_MATRIX * vec4(bump, 0.)).xyz);
 }

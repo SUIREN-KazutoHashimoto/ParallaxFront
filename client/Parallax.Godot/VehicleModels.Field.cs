@@ -13,7 +13,7 @@ internal static partial class VehicleModels
         ShaderMaterial Mechanics, PlaneMesh? Patch);
     private static readonly ConditionalWeakTable<Texture2D, Dictionary<(string Layer, Color Color), Kit>> Kits = new();
 
-    private static Kit BuildKit(string layer, Color team, Texture2D grain)
+    private static Kit BuildKit(string layer, Color team, Archipelago terrain)
     {
         Parts body = new(), windows = new();
         switch (layer)
@@ -26,11 +26,13 @@ internal static partial class VehicleModels
         ShaderMaterial Coating(bool glass = false, bool wheels = false)
         {
             var material = new ShaderMaterial { Shader = GD.Load<Shader>("res://Brushwork.gdshader") };
-            material.SetShaderParameter("grain", grain);
+            material.SetShaderParameter("grain", terrain.Grain);
+            if (layer is "surface" or "underwater") material.SetShaderParameter("waterline", terrain.Sea);
             material.SetShaderParameter("field_detail", true);
             material.SetShaderParameter("glass", glass);
             material.SetShaderParameter("wheels", wheels);
             material.SetShaderParameter("road", layer == "ground");
+            material.SetShaderParameter("night", terrain.Night);
             return material;
         }
         var paint = Coating();
@@ -45,11 +47,11 @@ internal static partial class VehicleModels
             layer == "ground" ? Coating(wheels: true) : paint, patch);
     }
 
-    internal static Node3D Field(string layer, Color team, Texture2D grain, out ShaderMaterial? effect)
+    internal static Node3D Field(string layer, Color team, Archipelago terrain, out ShaderMaterial? effect)
     {
-        var cache = Kits.GetOrCreateValue(grain);
+        var cache = Kits.GetOrCreateValue(terrain.Grain);
         if (!cache.TryGetValue((layer, team), out var kit))
-            cache[(layer, team)] = kit = BuildKit(layer, team, grain);
+            cache[(layer, team)] = kit = BuildKit(layer, team, terrain);
         var root = new Node3D { Name = "FieldVehicle" };
         Node3D body = root;
         if (layer is "surface" or "underwater")
@@ -75,7 +77,7 @@ internal static partial class VehicleModels
             Shader = GD.Load<Shader>(water ? "res://VehicleWake.gdshader" : "res://VehicleContact.gdshader"),
             RenderPriority = 2
         };
-        if (water) effect.SetShaderParameter("grain", grain);
+        if (water) effect.SetShaderParameter("grain", terrain.Grain);
         root.AddChild(new MeshInstance3D
         {
             Name = water ? "Waterline" : "Contact", Mesh = kit.Patch, MaterialOverride = effect,

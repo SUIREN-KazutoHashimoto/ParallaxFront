@@ -7,6 +7,8 @@ namespace Parallax.Client;
 internal sealed class Archipelago(FieldScenario s)
 {
     public const float Spacing = 16f, Vertical = 1.35f;
+    public bool Night => s.Environment.Hour is < 6 or >= 19;
+    public bool Raining => s.Environment.Weather == "rain";
     public float Sea => s.Map.SeaLevel * Vertical;
     public float Width => s.Map.Width * Spacing;
     public float Depth => s.Map.Depth * Spacing;
@@ -15,6 +17,24 @@ internal sealed class Archipelago(FieldScenario s)
     private readonly Relief relief = new(s.Map, s.Generation.Seed);
     public float Height(float x, float z) => relief.Height(x, z);
     internal float Height(float x, float z, out Vector2 slope) => relief.Height(x, z, out slope);
+
+    private readonly List<ShaderMaterial> animated = [];
+    private GroundCover? herbs;
+    private MultiMeshInstance3D? rainSheet;
+    private DirectionalLight3D sun = null!;
+    internal void AddWind(ShaderMaterial shader) => animated.Add(shader);
+
+    public void UpdateDisplay(Vector3 eye, double elapsed, bool light)
+    {
+        foreach (var material in animated) material.SetShaderParameter("display_time", (float)elapsed);
+        herbs?.Update(eye, elapsed, light);
+        if (sun.ShadowEnabled != (!light && !Raining)) sun.ShadowEnabled = !light && !Raining;
+        if (rainSheet != null)
+        {
+            rainSheet.Visible = eye.Y >= Sea - .02f;
+            rainSheet.Position = eye;
+        }
+    }
 
     public void Build(Node3D parent)
     {
@@ -28,12 +48,47 @@ internal sealed class Archipelago(FieldScenario s)
         var islands = Material("Ground");
         var ocean = Material("Sea");
         var sky = Material("Sky");
+        animated.Add(islands);
+        animated.Add(ocean);
         islands.SetShaderParameter("sea_level", Sea);
         ocean.SetShaderParameter("sea_level", Sea);
         Illuminate(parent, sky, islands, ocean);
         relief.Build(parent, islands, ocean, Sea);
+        if (Raining) AddRain(parent);
         CoastSettlements.Build(parent, this, s);
         Forest.PlantField(parent, this, s);
+        if (s.Map.Land.Contains(true))
+            herbs = new GroundCover(parent, Height, (x, z, y) => y > Sea + .68f && x >= 0 && z >= 0 &&
+                x < Width && z < Depth && !CoastSettlements.Cleared(this, x, z), s.Generation.Seed);
+    }
+
+    private void AddRain(Node3D parent)
+    {
+        // A moving box around the lens contains a fixed number of rain streaks.
+        // The shader repeats the volume in WORLD coordinates, keeping each drop in place on a pause.
+        var shader = new ShaderMaterial { Shader = GD.Load<Shader>("res://Rainfall.gdshader") };
+        shader.SetShaderParameter("sea_level", Sea);
+        shader.SetShaderParameter("night", Night);
+        animated.Add(shader);
+        const int count = 5500;
+        var mesh = new MultiMesh
+        {
+            TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseCustomData = true,
+            Mesh = new QuadMesh { Size = Vector2.One, Material = shader }, InstanceCount = count
+        };
+        var rolls = new Random(s.Generation.Seed ^ 0x5eed9);
+        for (int i = 0; i < count; i++)
+        {
+            mesh.SetInstanceTransform(i, Transform3D.Identity);
+            mesh.SetInstanceCustomData(i, new Color(rolls.NextSingle(), rolls.NextSingle(),
+                rolls.NextSingle(), rolls.NextSingle()));
+        }
+        rainSheet = new()
+        {
+            Multimesh = mesh, CustomAabb = new Aabb(-Vector3.One * 16, Vector3.One * 32),
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
+        };
+        parent.AddChild(rainSheet);
     }
 
     private void Illuminate(Node3D parent, ShaderMaterial sky, ShaderMaterial islands, ShaderMaterial ocean)
@@ -42,7 +97,7 @@ internal sealed class Archipelago(FieldScenario s)
         float altitude = Mathf.Sin(angle);
         float light = Mathf.SmoothStep(-.16f, .32f, altitude);
         float lowSun = 1 - Mathf.SmoothStep(.03f, .57f, altitude);
-        bool rain = s.Environment.Weather == "rain", haze = s.Environment.Weather == "haze";
+        bool rain = Raining, haze = s.Environment.Weather == "haze";
         float cloud = rain ? 1 : haze ? .41f : 0;
         // A cool fill from the moon keeps night scenes navigable.
         Vector3 direction = new Vector3(-Mathf.Cos(angle), .79f * altitude, .54f).Normalized();
@@ -56,6 +111,7 @@ internal sealed class Archipelago(FieldScenario s)
         islands.SetShaderParameter("rain", rain ? 1f : 0f);
         ocean.SetShaderParameter("wind", rain ? 1f : haze ? .19f : .33f);
         ocean.SetShaderParameter("daylight", light);
+        ocean.SetShaderParameter("sun_dir", direction);
         float mist = rain ? .00155f : haze ? .00108f : .00045f;
         var atmosphere = new WorldEnvironment
         {
@@ -93,7 +149,7 @@ internal sealed class Archipelago(FieldScenario s)
         atmosphere.TreeEntered += () => RenderingServer.FramePreDraw += ThinMist;
         atmosphere.TreeExiting += () => RenderingServer.FramePreDraw -= ThinMist;
         parent.AddChild(atmosphere);
-        var sun = new DirectionalLight3D
+        sun = new DirectionalLight3D
         {
             LightColor = direct,
             LightEnergy = (.23f + .51f * light) * (1 - .69f * cloud),

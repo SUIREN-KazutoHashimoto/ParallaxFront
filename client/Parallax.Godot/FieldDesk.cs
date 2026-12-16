@@ -98,7 +98,7 @@ internal partial class FieldDesk : Control
     private void Toolbar()
     {
         var p = cameraBar = Card(panels, 24, 641, 1016, 59, Surface, Line, 1);
-        fly = Button(p, "自由", 10, 10, 73, 39, board.FreeCamera, 15, tooltip: "WASD  移動    Q / E  上下    Ctrl＋5〜9  視点を保存    5〜9  呼び出し");
+        fly = Button(p, "自由", 10, 10, 73, 39, board.FreeCamera, 15, tooltip: "WASD  移動    Q / E  上下    Ctrl＋5〜9  視点を保存    5〜9  呼び出し    Shift＋5〜9  滑らかに移動");
         Button(p, "接近  R", 91, 10, 86, 39, () => board.Visit(false), 15, tooltip: "選択した駒のそばに移動します");
         overview = Button(p, "俯瞰", 185, 10, 74, 39, board.Overview, 15);
         follow = Button(p, "追従  F", 267, 10, 92, 39, () => board.Visit(true), 15);
@@ -128,7 +128,7 @@ internal partial class FieldDesk : Control
         }
         cameraStatus.Text = $"{(board.Underwater ? "SUB  " : "")}HDG {rig.Heading:000}°   AGL {rig.Height:0.0} m   ×{rig.ZoomLevel:0.0} ";
         string time = EditingMap ? $"X {editX}   Z {editZ}" : $"T{game.Tick:0000}";
-        strip.Text = $"{heading.Text}     {score.Text}      {time}       {cameraStatus.Text}        WASD 移動   Q / E 上下   G 地表   H 表示   Tab 戻る";
+        strip.Text = $"{heading.Text}     {score.Text}      {time}       {cameraStatus.Text}        WASD 移動   Q / E 上下   G 地表   M 音   H 表示   Tab 戻る";
     }
 
     private void Expand(bool value, bool clean = false)
@@ -271,7 +271,7 @@ internal partial class FieldDesk : Control
 
     public override void _UnhandledKeyInput(InputEvent input)
     {
-        if (input is not InputEventKey { Pressed: true, Echo: false } pressed) return;
+        if (measuringView || input is not InputEventKey { Pressed: true, Echo: false } pressed) return;
         var key = pressed.Keycode;
         if (dialog != null) { if (key == Key.Escape && game.Status != Progress.PhasePending && analysis == null) CloseDialog(); return; }
         if (GetViewport().GuiGetFocusOwner() is LineEdit)

@@ -14,10 +14,18 @@ internal sealed class FieldCamera(Camera3D lens)
     private float yaw, pitch;
     private float distance, clearance;
     private Vector3 inputVelocity;
-    private readonly Dictionary<int, (Vector3 Position, float Yaw, float Pitch, float Fov)> views = [];
+    private readonly record struct View(Vector3 Position, float Yaw, float Pitch, float Fov);
+    private sealed record Glide(View From, View To, float Duration, float Ratio, bool OverWater, CameraMode EndMode)
+    {
+        internal float Elapsed;
+    }
+    private readonly Dictionary<int, View> views = [];
+    private Glide? path;
+    internal bool Gliding => path != null;
     private bool flight;
     public CameraMode Mode { get; private set; }
-    public float Height => eye.Y - (Mode == CameraMode.Surface ? SurfaceAtEye : height(eye.X, eye.Z));
+    public float Height => eye.Y - (islands != null && eye.Y < islands.Sea - .02f
+        ? height(eye.X, eye.Z) : SurfaceAtEye);
     private float SurfaceAtEye => Math.Max(height(eye.X, eye.Z), islands?.Sea ?? float.MinValue);
     internal Vector3 Position => eye;
     public float Heading => Mathf.PosMod(Mathf.RadToDeg(yaw), 360);
@@ -35,6 +43,7 @@ internal sealed class FieldCamera(Camera3D lens)
 
     public void Setup(Archipelago map, bool reset)
     {
+        path = null;
         height = map.Height;
         islands = map;
         ceiling = Mathf.Max(850, Mathf.Max(map.Depth * 1.82f, map.Width * 1.23f)) + 100;
@@ -63,6 +72,7 @@ internal sealed class FieldCamera(Camera3D lens)
 
     public void Overview()
     {
+        path = null;
         inputVelocity = default;
         Mode = CameraMode.Overview;
         lens.Fov = 49;
@@ -94,6 +104,7 @@ internal sealed class FieldCamera(Camera3D lens)
 #endif
     public void Free()
     {
+        path = null;
         if (Mode == CameraMode.Follow) LookToward(eye - lens.Basis.Z);
         inputVelocity = default;
         Mode = CameraMode.Free;
@@ -101,6 +112,7 @@ internal sealed class FieldCamera(Camera3D lens)
 
     public void Skim()
     {
+        path = null;
         if (Mode == CameraMode.Surface) { Free(); return; }
         inputVelocity = default;
         Mode = CameraMode.Surface;
@@ -118,25 +130,82 @@ internal sealed class FieldCamera(Camera3D lens)
         Apply();
     }
 
+    private View Capture()
+    {
+        var dir = -lens.Basis.Z;
+        return new(eye, Mathf.Atan2(dir.X, -dir.Z), Mathf.Asin(Mathf.Clamp(dir.Y, -1, 1)), lens.Fov);
+    }
+
+    public void Transition(Action destination)
+    {
+        var here = Capture();
+        destination();
+        if (Mode is CameraMode.Free or CameraMode.Overview) FlyBetween(here, Capture(), Mode);
+    }
+
+    private void FlyBetween(View here, View saved, CameraMode endMode)
+    {
+        Free();
+        (eye, yaw, pitch, lens.Fov) = here;
+        float sea = islands?.Sea ?? float.MinValue;
+        bool above = eye.Y >= sea && saved.Position.Y >= sea;
+        float Room(Vector3 p) => 12 + Mathf.Max(0, p.Y - Mathf.Max(height(p.X, p.Z), above ? sea : float.MinValue));
+        float ratio = Mathf.Clamp(Room(saved.Position) / Room(eye), .028f, 36);
+        float duration = Mathf.Clamp(1.04f + .23f * Mathf.Sqrt(eye.DistanceTo(saved.Position)), 1.25f, 9);
+        path = new(here, saved, duration, ratio, above, endMode);
+        Apply();
+    }
+
     // Viewpoints live only on this board. Recalling one never moves a piece, locks to its identity,
     // changes who is observing, or advances the clock.
-    public string Viewpoint(int number, bool store)
+    public string Viewpoint(int number, bool store, bool glide = false)
     {
+        var here = Capture();
         if (store)
         {
-            var dir = -lens.Basis.Z;
-            views[number] = (eye, Mathf.Atan2(dir.X, -dir.Z), Mathf.Asin(Mathf.Clamp(dir.Y, -1, 1)), lens.Fov);
+            views[number] = here;
             return $"視点 {number} を保存しました";
         }
         if (!views.TryGetValue(number, out var saved)) return $"Ctrl + {number} で現在の視点を保存できます";
-        Free();
-        (eye, yaw, pitch, lens.Fov) = saved;
-        Apply();
+        if (glide) FlyBetween(here, saved, CameraMode.Free);
+        else
+        {
+            Free();
+            (eye, yaw, pitch, lens.Fov) = saved;
+            Apply();
+        }
         return "";
+    }
+
+    // Cover more metres per second at altitude, with a flat tangent at both ends. The clock
+    // driving this move is the viewport's, so it also works when a match or replay is paused.
+    internal bool AdvanceView(double delta)
+    {
+        if (path is not { } trip) return false;
+        trip.Elapsed += (float)delta;
+        if (trip.Elapsed >= trip.Duration)
+        {
+            path = null;
+            Mode = trip.EndMode;
+            (eye, yaw, pitch, lens.Fov) = trip.To;
+            Apply();
+            return true;
+        }
+        float t = Mathf.SmoothStep(0, trip.Duration, trip.Elapsed);
+        float distance = Mathf.Abs(trip.Ratio - 1) < .015f ? t :
+            (Mathf.Pow(trip.Ratio, t) - 1) / (trip.Ratio - 1);
+        eye = trip.From.Position.Lerp(trip.To.Position, distance);
+        if (trip.OverWater && islands != null) eye.Y = Mathf.Max(eye.Y, islands.Sea);
+        yaw = Mathf.LerpAngle(trip.From.Yaw, trip.To.Yaw, t);
+        pitch = Mathf.Lerp(trip.From.Pitch, trip.To.Pitch, t);
+        lens.Fov = Mathf.Lerp(trip.From.Fov, trip.To.Fov, t);
+        Apply();
+        return true;
     }
 
     public void Follow(Vector3 position, bool airborne)
     {
+        path = null;
         inputVelocity = default;
         Mode = CameraMode.Follow;
         flight = airborne;
@@ -150,6 +219,7 @@ internal sealed class FieldCamera(Camera3D lens)
 
     public void Visit(Vector3 position, string layer, bool follow)
     {
+        path = null;
         inputVelocity = default;
         Mode = follow ? CameraMode.Follow : CameraMode.Free;
         flight = layer == "air";
@@ -199,11 +269,12 @@ internal sealed class FieldCamera(Camera3D lens)
     {
         Vector3 dir = (focus - eye).Normalized();
         yaw = Mathf.Atan2(dir.X, -dir.Z);
-        pitch = Mathf.Asin(dir.Y);
+        pitch = Mathf.Asin(Mathf.Clamp(dir.Y, -1, 1));
     }
 
     public void Look(Vector2 delta)
     {
+        path = null;
         if (Mode == CameraMode.Overview) Free();
         float rate = .0035f / ZoomLevel;
         yaw += delta.X * rate;
@@ -213,6 +284,7 @@ internal sealed class FieldCamera(Camera3D lens)
 
     public void Zoom(float ratio)
     {
+        path = null;
         if (Mode == CameraMode.Follow)
             distance = Mathf.Clamp(distance / ratio, flight ? 7f : 4.4f, 140f);
         else
@@ -222,6 +294,7 @@ internal sealed class FieldCamera(Camera3D lens)
 
     public void Pan(Vector2 amount)
     {
+        path = null;
         if (Mode != CameraMode.Surface) Free();
         eye += (Forward * amount.Y - Forward.Cross(Vector3.Up) * amount.X) * (.00135f * (Height + 2.5f));
         Apply();
@@ -237,7 +310,7 @@ internal sealed class FieldCamera(Camera3D lens)
         if (axes == Vector3.Zero)
         {
             inputVelocity = default;
-            return sight != Vector2.Zero;
+            return sight != Vector2.Zero || AdvanceView(dt);
         }
         // Ease up to speed without letting the camera drift after releasing the keys.
         var target = axes.Normalized();
@@ -249,6 +322,7 @@ internal sealed class FieldCamera(Camera3D lens)
 
     public void Move(Vector3 axes, double dt, bool fast, bool slow)
     {
+        path = null;
         bool skim = Mode == CameraMode.Surface;
         if (!skim)
         {

@@ -3,6 +3,8 @@ using static Parallax.Client.Ui;
 
 namespace Parallax.Client;
 
+internal enum Detail { Standard, High, Light }
+
 /// <summary>Common camera input and post-processing. Subclasses own the visible actors.</summary>
 internal abstract partial class SpectatorViewport : Control
 {
@@ -13,7 +15,41 @@ internal abstract partial class SpectatorViewport : Control
     private bool looking;
     private Vector2 pointer;
     public event Action? CameraChanged;
-    public bool BlockInput { get; set; }
+    private static bool muted;
+    private static Detail preferred;
+    internal Detail Quality { get; private set; } = Detail.Standard;
+    internal void SetQuality(Detail choice)
+    {
+        preferred = choice;
+        if (Quality == choice) return;
+        Quality = choice;
+        viewport.Msaa3D = choice == Detail.High ? Viewport.Msaa.Msaa4X : Viewport.Msaa.Disabled;
+        // Scale just the 3D render buffer. UI anchors, world projections and picking keep the same size.
+        viewport.Scaling3DScale = choice == Detail.Light ? .60f : 1f;
+        DrawScene();
+    }
+
+    internal void CycleQuality(Action<string> notify)
+    {
+        SetQuality(Quality switch { Detail.Standard => Detail.High, Detail.High => Detail.Light, _ => Detail.Standard });
+        notify(Quality switch
+        {
+            Detail.High => "画質   高精細   /   4× MSAA",
+            Detail.Light => "画質   軽量   /   描画解像度 60%・影を軽減",
+            _ => "画質   標準"
+        });
+    }
+
+    protected FieldSound Audio { get; private set; } = null!;
+    public bool BlockInput
+    {
+        get;
+        set
+        {
+            field = value;
+            if (value) Audio?.Stop();
+        }
+    }
     public bool Clean { get; set; }
     public FieldCamera Rig { get; private set; } = null!;
     public bool Following => Rig.Mode == CameraMode.Follow;
@@ -31,6 +67,7 @@ internal abstract partial class SpectatorViewport : Control
         scene.AddChild(camera);
         camera.Current = true;
         Rig = new(camera);
+        Audio = new(this);
         texture = Add(this, new TextureRect
         {
             Material = new ShaderMaterial { Shader = GD.Load<Shader>("res://Lens.gdshader") },
@@ -38,6 +75,8 @@ internal abstract partial class SpectatorViewport : Control
             MouseFilter = MouseFilterEnum.Ignore
         }, 0, 0, Size.X, Size.Y);
         texture.ShowBehindParent = true;
+        SetQuality(preferred);
+        VisibilityChanged += () => { if (IsVisibleInTree()) SetQuality(preferred); };
         Resized += () =>
         {
             viewport.Size = (Vector2I)Size;
@@ -50,16 +89,40 @@ internal abstract partial class SpectatorViewport : Control
     public void Skim() { Rig.Skim(); DrawScene(); }
     public bool CameraKey(InputEventKey key, Action<string> notify)
     {
+        if (key.ShiftPressed && !key.CtrlPressed && key.Keycode is Key.R or Key.Home)
+        {
+            if (key.Keycode == Key.Home) Rig.Transition(Rig.Overview);
+            else Approach();
+            DrawScene();
+            return true;
+        }
+        if (key.Keycode == Key.F2) { CycleQuality(notify); return true; }
+        if (key.Keycode == Key.M && !key.CtrlPressed)
+        {
+            muted = !muted;
+            if (muted) Audio.Stop();
+            notify(muted ? "観戦音をオフにしました" : "観戦音をオンにしました");
+            return true;
+        }
         if (key.Keycode == Key.G && !key.CtrlPressed) { Skim(); return true; }
-        if (key.Keycode < Key.Key5 || key.Keycode > Key.Key9 || key.AltPressed || key.MetaPressed) return false;
-        int index = (int)key.Keycode - (int)Key.Key0;
-        string message = Rig.Viewpoint(index, key.CtrlPressed);
+        var digit = key.PhysicalKeycode is >= Key.Key5 and <= Key.Key9 ? key.PhysicalKeycode : key.Keycode;
+        if (digit < Key.Key5 || digit > Key.Key9 || key.AltPressed || key.MetaPressed) return false;
+        int index = (int)digit - (int)Key.Key0;
+        string message = Rig.Viewpoint(index, key.CtrlPressed, key.ShiftPressed);
         if (message.Length > 0) notify(message);
         DrawScene();
         return true;
     }
     public void FreeCamera() { Rig.Free(); DrawScene(); }
     public void Zoom(float ratio) { Rig.Zoom(ratio); DrawScene(); }
+    protected void MixAudio(bool running)
+    {
+        if (!running || muted || BlockInput || !GetWindow().HasFocus()) Audio.Stop();
+        else RenderAudio(Audio);
+    }
+
+    protected abstract void Approach();
+    internal abstract void RenderAudio(FieldSound mixer);
     protected abstract void Hit(Vector2 point);
     protected virtual bool OnPointer(InputEvent input) => false;
     protected virtual void UpdateLens() { }

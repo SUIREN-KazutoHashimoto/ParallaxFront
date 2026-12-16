@@ -1,9 +1,43 @@
 using Godot;
+using Parallax.App.Fields;
 
 namespace Parallax.Client;
 
 internal partial class FieldBoard
 {
+    // Several visitors can be credited at one stop. Separate just the displayed models, never the
+    // logical locations, and never use unseen actors to determine who else occupies a cell.
+    private Dictionary<string, Vector3> SharedCells(SurveyView next)
+    {
+        Dictionary<string, Vector3> offsets = new(StringComparer.Ordinal);
+        if (Editing != null || next.Units.Length < 2) return offsets;
+        foreach (var cell in next.Units.GroupBy(u => (u.Layer, u.Position)))
+        {
+            int count = cell.Count();
+            if (count <= 1) continue;
+            var point = terrain.At(cell.Key.Position);
+            int index = 0;
+            foreach (var unit in cell.OrderBy(u => u.Id, StringComparer.Ordinal))
+            {
+                if (cell.Key.Layer == "air")
+                {
+                    // A little separation in height keeps crossing wings clear even as the models turn.
+                    float spacing = Mathf.Min(3.9f, 15.6f / (count - 1));
+                    offsets[unit.Id] = Vector3.Up * (index++ * spacing);
+                    continue;
+                }
+                float radius = cell.Key.Layer switch { "surface" => 4.52f, "underwater" => 2.21f, _ => 2.72f };
+                float angle = Mathf.Tau * index++ / count;
+                float distance = Mathf.Min(6f, radius / Mathf.Sin(Mathf.Pi / count));
+                var shift = new Vector3(Mathf.Cos(angle), 0, Mathf.Sin(angle)) * distance;
+                float y = terrain.Height(point.X + shift.X, point.Z + shift.Z);
+                if ((cell.Key.Layer == "ground") == (y <= terrain.Sea)) shift *= .48f;
+                offsets[unit.Id] = shift;
+            }
+        }
+        return offsets;
+    }
+
     // The display follows only already observed positions. Evaluate each segment from the clock,
     // without integrating wheel travel or angular velocity over renderer frames.
     private void Pose(Actor actor)
@@ -63,6 +97,41 @@ internal partial class FieldBoard
             actor.Effect.SetShaderParameter("drive", drive);
             actor.Effect.SetShaderParameter("bend", swing);
         }
+    }
+
+    // Only the nearest two projected vehicles need local lights. Their position and beam
+    // follow the displayed chassis, including pitch on slopes. Unshown vehicles emit no light.
+    private readonly List<SpotLight3D> headlights = [];
+    private void NightLighting()
+    {
+        int used = 0;
+        if (terrain.Night && Quality != Detail.Light && !Underwater)
+        {
+            foreach (var unit in actors.Values.Where(a => a.Model.Visible && a.Layer == "ground" &&
+                a.Model.Position.DistanceSquaredTo(camera.Position) < 100 * 100)
+                .OrderBy(a => a.Model.Position.DistanceSquaredTo(camera.Position)).Take(2))
+            {
+                foreach (int side in WingSides)
+                {
+                    if (used == headlights.Count)
+                    {
+                        var spot = new SpotLight3D
+                        {
+                            LightColor = new("ffe0b5"), LightEnergy = 2.5f, LightSpecular = .12f,
+                            SpotRange = 21, SpotAngle = 21, SpotAngleAttenuation = .60f, SpotAttenuation = 1.38f
+                        };
+                        headlights.Add(spot);
+                        scene.AddChild(spot);
+                    }
+                    var lamp = headlights[used++];
+                    lamp.Transform = unit.Model.Transform * new Transform3D(
+                        Basis.LookingAt(new Vector3(1, -.15f, side * .105f), Vector3.Up),
+                        new(2.225f, 1.054f, side * .674f));
+                    lamp.Visible = true;
+                }
+            }
+        }
+        for (int i = used; i < headlights.Count; i++) headlights[i].Visible = false;
     }
 
     private static readonly int[] WingSides = [-1, 1];

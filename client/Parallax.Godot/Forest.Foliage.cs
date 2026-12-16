@@ -9,7 +9,7 @@ internal static partial class Forest
     private const int Crown = 224;
     private const float Cutoff = .41f;
 
-    private static StandardMaterial3D Foliage(bool needles)
+    private static ShaderMaterial Foliage(bool needles)
     {
         var random = new Random(needles ? 21 : 57);
         var pixels = new byte[Side * Side * 4];
@@ -49,20 +49,20 @@ internal static partial class Forest
             var end = origin + new Vector2(sign * radius * Range(.61f, 1), -Range(20, 56) * (1 - t * .55f));
             Stroke(origin, end, 1.5f, 142);
             var tangent = (end - origin).Normalized();
-            for (int k = 0; k < 14; k++)
+            for (int k = 0; k < 11; k++)
             {
-                var p = origin.Lerp(end, k / 14f);
+                var p = origin.Lerp(end, k / 11f);
                 var direction = tangent.Rotated((k % 2 == 0 ? -1 : 1) * Range(.48f, 1.2f));
                 var q = p + direction * Range(8, 24);
                 var tone = Range(148, 220) + t * 26;
                 Stroke(p, q, 1, tone);
-                for (int j = 0; j < 7; j++)
+                for (int j = 0; j < 6; j++)
                 {
                     var center = p.Lerp(q, random.NextSingle());
                     var v = direction.Rotated(Range(-1.25f, 1.25f));
                     float light = tone + Range(-32, 36);
-                    if (needles) Stroke(center, center + v * Range(4, 11), 1, light);
-                    else Stroke(center, center + v * Range(2, 5), Range(1.8f, 3.6f), light);
+                    if (needles) Stroke(center, center + v * Range(4, 11), Range(.7f, 1.17f), light);
+                    else Stroke(center, center + v * Range(2, 5), Range(1.35f, 3f), light);
                 }
             }
         }
@@ -70,16 +70,8 @@ internal static partial class Forest
         using var texture = Image.CreateFromData(Side, Side, false, Image.Format.Rgba8, pixels);
         texture.FixAlphaEdges();
         texture.GenerateMipmaps(false, true, Cutoff);
-        return new StandardMaterial3D
-        {
-            AlbedoTexture = ImageTexture.CreateFromImage(texture),
-            CullMode = BaseMaterial3D.CullModeEnum.Disabled, VertexColorUseAsAlbedo = true,
-            VertexColorIsSrgb = true, Roughness = 1, MetallicSpecular = 0,
-            DiffuseMode = BaseMaterial3D.DiffuseModeEnum.LambertWrap,
-            SpecularMode = BaseMaterial3D.SpecularModeEnum.Disabled,
-            Transparency = BaseMaterial3D.TransparencyEnum.AlphaScissor,
-            AlphaScissorThreshold = Cutoff,
-            TextureFilter = BaseMaterial3D.TextureFilterEnum.LinearWithMipmaps
-        };
+        var material = new ShaderMaterial { Shader = GD.Load<Shader>("res://Canopy.gdshader") };
+        material.SetShaderParameter("pattern", ImageTexture.CreateFromImage(texture));
+        return material;
     }
 }

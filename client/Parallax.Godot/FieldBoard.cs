@@ -13,7 +13,7 @@ internal partial class FieldBoard : SpectatorViewport
         public readonly Node3D Model = model;
         public readonly Color Accent = color;
         public readonly string Layer = layer;
-        public Vector3 Start, Target;
+        public Vector3 Start, Target, CellCenter;
         public readonly ShaderMaterial? Effect = effect;
         public double Departed;
         public float Fraction = 1, Seconds, StartYaw, TargetYaw;
@@ -101,7 +101,7 @@ internal partial class FieldBoard : SpectatorViewport
             if (actor.Layer == unit.Layer && actor.Accent == team) return actor;
             Remove(unit.Id);
         }
-        var model = VehicleModels.Field(unit.Layer, team, terrain.Grain, out var effect);
+        var model = VehicleModels.Field(unit.Layer, team, terrain, out var effect);
         scene.AddChild(model);
         model.Visible = false;
         return actors[unit.Id] = new Actor(model, unit.Layer, team, effect);
@@ -112,17 +112,21 @@ internal partial class FieldBoard : SpectatorViewport
         long advance = view == null ? -1 : next.Tick - view.Tick;
         bool moving = speed > 0 && advance >= 0;
         bool reseat = selected != selection && Following;
+        if (!moving || !view!.Units.Select(u => u.Id).SequenceEqual(next.Units.Select(u => u.Id))) Audio.Stop();
         selected = selection;
         view = next;
         if (!moving || advance != 0) elapsed = next.Tick / (double)FieldScenario.TickHz;
         rate = speed;
         var ids = next.Units.Select(u => u.Id).ToHashSet(StringComparer.Ordinal);
         foreach (var (id, actor) in actors) if (!ids.Contains(id)) actor.Model.Visible = false;
+        var offsets = SharedCells(next);
         foreach (var unit in next.Units)
         {
             var actor = Resolve(unit);
-            var target = terrain.At(unit.Position);
-            var travel = target - actor.Target;
+            var center = terrain.At(unit.Position);
+            var target = center + offsets.GetValueOrDefault(unit.Id);
+            var travel = center - actor.CellCenter;
+            actor.CellCenter = center;
             bool discontinuity = !actor.Model.Visible || advance < 0 || advance > movement[unit.Type]
                 || Mathf.Abs(travel.X) + Mathf.Abs(travel.Z) > Archipelago.Spacing + .01f;
             if (!moving || discontinuity)
@@ -136,13 +140,15 @@ internal partial class FieldBoard : SpectatorViewport
             }
             else if (actor.Target != target)
             {
-                actor.Start = actor.Target;
-                actor.StartYaw = actor.TargetYaw;
+                // A second visitor may reach the same cell while this model is still moving into it.
+                if (actor.Fraction < 1) Pose(actor);
+                actor.Start = actor.Fraction < 1 ? actor.Model.Position : actor.Target;
+                actor.StartYaw = actor.Fraction < 1 ? actor.Model.Rotation.Y : actor.TargetYaw;
                 if (travel.X != 0 || travel.Z != 0) actor.TargetYaw = -Mathf.Atan2(travel.Z, travel.X);
                 actor.Target = target;
                 actor.Fraction = 0;
                 actor.Departed = elapsed;
-                actor.Seconds = movement[unit.Type] / (float)FieldScenario.TickHz;
+                actor.Seconds = travel == Vector3.Zero ? .32f : movement[unit.Type] / (float)FieldScenario.TickHz;
             }
             actor.Model.Visible = true;
             Pose(actor);
@@ -150,6 +156,12 @@ internal partial class FieldBoard : SpectatorViewport
         if (Following && (selected == null || !ids.Contains(selected))) Rig.Free();
         if (reseat && Following) Visit(true);
         DrawScene();
+    }
+
+    protected override void Approach()
+    {
+        if (selected != null && actors.TryGetValue(selected, out var actor) && actor.Model.Visible)
+            Rig.Transition(() => Rig.Visit(actor.Model.Position, actor.Layer, false));
     }
 
     public void Visit(bool follow)
@@ -164,8 +176,10 @@ internal partial class FieldBoard : SpectatorViewport
         if (terrain == null) return;
         if (Following && selected != null && actors.TryGetValue(selected, out var actor) && actor.Model.Visible)
             Rig.Track(actor.Model.Position);
+        terrain.UpdateDisplay(camera.Position, elapsed, Quality == Detail.Light);
         bool under = camera.Position.Y < terrain.Sea - .02f;
         if (Underwater != under) camera.Environment = under ? underwater : null;
+        NightLighting();
     }
 
     public override void _Process(double delta)
@@ -187,7 +201,12 @@ internal partial class FieldBoard : SpectatorViewport
             changed = true;
         }
         if (changed) DrawScene();
+        MixAudio(rate > 0);
     }
+
+    internal override void RenderAudio(FieldSound mixer) =>
+        mixer.Update(camera.Transform, Rig.Height, terrain.Sea, Underwater, lighting?.Weather == "rain",
+            actors.Values.Where(a => a.Model.Visible).Select(a => (a.Layer, a.Model.Position, a.Fraction < 1)));
 
     internal (int X, int Z)? ProjectCell(Vector2 point)
     {

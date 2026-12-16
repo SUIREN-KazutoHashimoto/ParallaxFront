@@ -17,7 +17,7 @@ internal partial class BoardView : SpectatorViewport
     private Palette palette = null!;
     private string? selected;
     private Observation current = null!;
-    private bool isGlobal;
+    private bool isGlobal, audible;
     private float slideTime;
     private double animationFrom, animationTime;
     private readonly Dictionary<string, float> previous = [];
@@ -43,7 +43,7 @@ internal partial class BoardView : SpectatorViewport
             land = new Node3D();
             scene.AddChild(land);
             terrain.Build(land);
-            land.AddChild(Forest.Create(terrain.Height, terrain.RoadZ, 3987));
+            land.AddChild(Forest.Create(terrain.Height, terrain.RoadZ, 3987, terrain.AddWind));
             Meadow.Build(land, terrain);
             land.AddChild(Farmstead.Create(terrain));
             var border = Landmarks.Posts(new Color("ee9c44"), false);
@@ -92,6 +92,9 @@ internal partial class BoardView : SpectatorViewport
         animationFrom = interpolate && nextTime > animationTime && current != null && frame.Tick >= current.Tick
             ? animationTime : nextTime;
         animationTime = animationFrom;
+        if (!interpolate || current == null || !current.Units.Select(u => u.Self.Id).SequenceEqual(frame.Units.Select(u => u.Self.Id)))
+            Audio.Stop();
+        audible = interpolate;
         current = frame;
         selected = selection;
         isGlobal = global;
@@ -116,6 +119,7 @@ internal partial class BoardView : SpectatorViewport
         DrawScene();
     }
 
+    protected override void Approach() => Rig.Transition(Rig.Roadside);
     public void Roadside() { Rig.Roadside(); DrawScene(); }
     public void Follow()
     {
@@ -128,13 +132,14 @@ internal partial class BoardView : SpectatorViewport
     protected override void UpdateLens()
     {
         if (Following && selected != null && targets.ContainsKey(selected)) Rig.Track(pieces[selected].Position);
+        terrain?.UpdateDisplay(camera.Position, animationTime, Quality == Detail.Light);
     }
 
     public float InterpolationSeconds { get; set; } = .1f;
 
     public override void _Process(double delta)
     {
-        if (current == null) return;
+        if (current == null || !IsVisibleInTree()) return;
         bool changed = false;
         if (previous.Count > 0 || animationTime < current.Tick / (double)MarkerBoard.TickHz)
         {
@@ -155,7 +160,12 @@ internal partial class BoardView : SpectatorViewport
         }
         changed |= Fly(delta);
         if (changed) DrawScene();
+        MixAudio(audible);
     }
+
+    internal override void RenderAudio(FieldSound mixer) =>
+        mixer.Update(camera.Transform, Rig.Height, null, false, false, current.Units.Select(unit =>
+            (unit.Self.Layer == Layer.Air ? "air" : "ground", pieces[unit.Self.Id].Position, previous.ContainsKey(unit.Self.Id))));
 
     protected override void Hit(Vector2 point)
     {

@@ -22,6 +22,8 @@ internal static partial class VehicleModels
             material.SetShaderParameter("grain", grain);
             material.SetShaderParameter("glass", glass);
             material.SetShaderParameter("wheels", wheels);
+            material.SetShaderParameter("field_detail", true);
+            material.SetShaderParameter("road", !airborne);
             return material;
         }
         if (airborne) Aircraft(paint, glazing, team);
@@ -294,6 +296,18 @@ internal static partial class VehicleModels
         for (int i = 0; i < 6; i++)
             p.Box(Olive, new(2.17f, .831f + i * .059f, 0), new(.034f, .024f, .966f));
 
+        // Bonnet seams, radiator supports, a raised vent and a dull metal bumper insert.
+        p.Box(Graphite, new(1.249f, 1.248f, 0), new(.198f, .018f, .392f));
+        for (int i = 0; i < 5; i++)
+            p.Box(Olive, new(1.17f + .039f * i, 1.266f, 0), new(.016f, .019f, .367f));
+        p.Box(Olive, new(2.055f, 1.217f, 0), new(.075f, .041f, 1.75f));
+        p.Box(Graphite, new(2.263f, .624f, 0), new(.025f, .105f, .404f));
+        p.Box(Alloy, new(2.278f, .632f, -.107f), new(.008f, .064f, .087f));
+        for (int i = 0; i < 4; i++)
+            p.Box(Alloy, new(2.278f, .632f, .007f + i * .044f), new(.008f, .058f, .022f));
+        p.Box(Sand, new(2.201f, 1.037f, 0), new(.02f, .067f, .142f));
+        p.Box(Olive, new(2.213f, 1.037f, 0), new(.009f, .045f, .111f));
+
         // Rear deck, secured equipment cases and tailgate.
         p.Box(Olive, new(-1.535f, 1.222f, 0), new(1.182f, .06f, 1.778f));
         p.Box(Sage, new(-2.065f, 1.29f, 0), new(.136f, .259f, 1.806f));
@@ -304,6 +318,16 @@ internal static partial class VehicleModels
         foreach (int side in Sides)
         {
             float s = side;
+            p.Box(Rubber, new(1.563f, 1.226f, s * .665f), new(.886f, .022f, .014f));
+            p.Box(Graphite, new(2.192f, .99f, s * .455f), new(.038f, .36f, .026f));
+            p.Box(Olive, new(2.208f, .65f, s * .66f), new(.108f, .132f, .20f));
+            glass.Box(Ivory, new(2.269f, .657f, s * .66f), new(.017f, .065f, .136f));
+            p.Box(Rubber, new(1.034f, 1.225f, s * .40f), new(.032f, .036f, .792f));
+            p.Rod(Graphite, new(1.042f, 1.232f, s * .794f), new(.612f, 1.832f, s * .735f), .018f, 7);
+            p.Box(Rubber, new(-.105f, 1.246f, s * .861f), new(1.606f,.029f,.035f));
+            p.Box(Olive, new(-.539f, 1.175f, s * .912f), new(.126f,.044f,.022f));
+            p.Box(Graphite, new(-.474f,.701f, s * .909f), new(.115f,.133f,.018f));
+            p.Box(Alloy, new(-.474f,.703f, s * .922f), new(.074f,.092f,.009f));
             p.Box(Graphite, new(-2.146f, .963f, s * .462f), new(.036f, .053f, .134f));
             p.Box(Olive, new(-2.14f, 1.265f, s * .413f), new(.025f, .076f, .372f));
             p.Box(Graphite, new(-2.133f, 1.037f, s * .776f), new(.036f, .328f, .203f));

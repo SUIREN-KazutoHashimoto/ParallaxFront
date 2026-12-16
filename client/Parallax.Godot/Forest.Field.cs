@@ -19,6 +19,8 @@ internal static partial class Forest
         };
         var needle = Foliage(true);
         var leaf = Foliage(false);
+        world.AddWind(needle);
+        world.AddWind(leaf);
         var pine = new PlantMesh().Build(Kind.Pine, true, needle);
         var distantPine = new PlantMesh().Build(Kind.Pine, false, needle);
         var beech = new PlantMesh().Build(Kind.Beech, true, leaf);
@@ -26,6 +28,7 @@ internal static partial class Forest
         var shrub = new PlantMesh().Build(Kind.Shrub, true, leaf);
         var stone = FieldRock(world, scenario.Environment.Weather == "rain");
         var grass = FieldGrass();
+        world.AddWind((ShaderMaterial)grass.SurfaceGetMaterial(0));
         int clumps = Math.Clamp(66000 / map.Land.Count(cell => cell), 4, 58);
         const int span = 8;
         const float step = Archipelago.Spacing;
@@ -207,8 +210,8 @@ internal static partial class Forest
             var dir = new Vector3(Mathf.Cos(angle), 0, Mathf.Sin(angle));
             if (i % 5 == 0) cluster = dir * random.NextSingle() * .92f;
             var foot = cluster + dir * random.NextSingle() * .25f;
-            var width = dir.Cross(Vector3.Up) * (.013f + random.NextSingle() * .022f);
-            var tip = foot + dir * .16f + Vector3.Up * (.19f + random.NextSingle() * .31f);
+            var width = dir.Cross(Vector3.Up) * (.0045f + random.NextSingle() * .009f);
+            var tip = foot + dir * .16f + Vector3.Up * (.15f + random.NextSingle() * .22f);
             int index = points.Count;
             points.AddRange([foot - width, foot + width, tip]);
             normals.AddRange([Vector3.Up, Vector3.Up, Vector3.Up]);

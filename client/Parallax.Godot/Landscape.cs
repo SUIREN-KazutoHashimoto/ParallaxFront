@@ -19,6 +19,17 @@ internal sealed class Landscape
     public float RoadZ { get; }
     public ImageTexture Grain { get; } = NoiseMap();
 
+    private GroundCover? cover;
+    private DirectionalLight3D sun = null!;
+    private readonly List<ShaderMaterial> wind = [];
+    internal void AddWind(ShaderMaterial material) => wind.Add(material);
+    public void UpdateDisplay(Vector3 eye, double elapsed, bool light)
+    {
+        foreach (var shader in wind) shader.SetShaderParameter("display_time", (float)elapsed);
+        cover?.Update(eye, elapsed, light);
+        if (sun.ShadowEnabled == light) sun.ShadowEnabled = !light;
+    }
+
     private readonly float[] xs = Axis(200, true), zs;
     private readonly float[,] meshHeights;
 
@@ -64,6 +75,8 @@ internal sealed class Landscape
 
     public void Build(Node3D parent)
     {
+        cover = new GroundCover(parent, Height,
+            (x, z, y) => Math.Abs(z - RoadZ) > 3.35f && !Farmstead.Cultivated(x, z - RoadZ), 4113);
         var surface = new ShaderMaterial { Shader = GD.Load<Shader>("res://Ground.gdshader") };
         var grain = Grain;
         surface.SetShaderParameter("grain", grain);
@@ -91,7 +104,7 @@ internal sealed class Landscape
                 TonemapExposure = 1.06f
             }
         });
-        var sun = new DirectionalLight3D
+        sun = new DirectionalLight3D
         {
             LightColor = new("fff1dc"),
             LightEnergy = .69f,

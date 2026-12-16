@@ -8,7 +8,7 @@ internal static partial class Forest
     private enum Kind { Pine, Beech, Shrub }
     private readonly record struct Plant(Transform3D Transform, Color Tint);
 
-    public static Node3D Create(Func<float, float, float> height, float roadZ, int seed)
+    public static Node3D Create(Func<float, float, float> height, float roadZ, int seed, Action<ShaderMaterial> animate)
     {
         var root = new Node3D { Name = "Forest" };
         var random = new Random(seed);
@@ -79,6 +79,8 @@ internal static partial class Forest
 
         var needle = Foliage(true);
         var leaf = Foliage(false);
+        animate(needle);
+        animate(leaf);
         foreach (Kind kind in Enum.GetValues<Kind>())
         {
             var material = kind == Kind.Pine ? needle : leaf;

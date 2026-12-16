@@ -12,8 +12,8 @@ internal partial class FieldDesk
 {
     private async Task CheckCamera(Action<bool, string> check, Func<string, Task> shot)
     {
-        void CameraInput(Key key, bool store = false) =>
-            _UnhandledKeyInput(new InputEventKey { Pressed = true, Keycode = key, CtrlPressed = store });
+        void CameraInput(Key key, bool store = false, bool glide = false) =>
+            _UnhandledKeyInput(new InputEventKey { Pressed = true, Keycode = key, CtrlPressed = store, ShiftPressed = glide });
         var rig = board.Rig;
         var initial = JsonData.Text(game.State);
         Expand(true, true);
@@ -56,6 +56,33 @@ internal partial class FieldDesk
         board.FreeCamera();
         check(rig.Height > 900 && JsonData.Text(game.State) == initial, "Continuous ascent to high altitude over unchanged terrain");
         await shot("field-high");
+        var high = rig.Position;
+        CameraInput(Key.Key6, true);
+        toast.Visible = false;
+        CameraInput(Key.Key5, glide: true);
+        check(rig.Gliding && rig.Position.DistanceTo(high) < .002f, "Begin at the current orientation and height");
+        float closest = float.MaxValue;
+        int steps = 0;
+        while (rig.AdvanceView(1d / 60) && steps < 600)
+        {
+            closest = Mathf.Min(closest, rig.Height);
+            steps++;
+        }
+        check(steps is > 240 and < 600 && closest >= .449f && rig.Position.DistanceTo(mark) < .002f &&
+            !rig.Gliding && game.Tick == 0, "Smooth descent reaches a saved low angle without crossing terrain or playing");
+        CameraInput(Key.Key6, glide: true);
+        rig.AdvanceView(1.75);
+        check(rig.Gliding && rig.Height > 1.65f && rig.Height < high.Y, "Ease into ascent");
+        rig.Look(new(1, 0));
+        check(!rig.Gliding && !rig.AdvanceView(1), "Mouse look takes over from a glide immediately");
+
+        Select("A1");
+        CameraInput(Key.Home, glide: true);
+        check(rig.Gliding && rig.AdvanceView(10) && rig.Mode == CameraMode.Overview && rig.Height > 600,
+            "Shift Home pulls back to overview");
+        CameraInput(Key.R, glide: true);
+        check(rig.Gliding && rig.AdvanceView(10) && rig.Mode == CameraMode.Free && rig.Height < 20,
+            "Shift R eases towards the selected unit");
 
         // Sample consecutive observed states at fractions of an interval. Production rendering follows
         // this same path, with the actual elapsed game time supplied by _Process.
@@ -72,19 +99,36 @@ internal partial class FieldDesk
                 check(board.HasWake("A3"), "Boat leaves moving foam");
                 await shot("wake");
             }
+            if (tick == 40)
+            {
+                check(sample.State.Units.Single(u => u.Id == "A2").Position == sample.State.Units.Single(u => u.Id == "B2").Position &&
+                    board.Body("A2").Origin.DistanceTo(board.Body("B2").Origin) > 3f, "Separate two displayed aircraft at a shared stop");
+            }
             if (tick == 42)
             {
-                board.LookAtVehicle("A2", new(9, 4, -11), 53);
+                board.LookAtVehicle("A2", new(7, 5, -15), 48);
                 check(Mathf.Abs(board.Body("A2").Basis.Z.Y) > .10f, "Aircraft banks when changing direction");
                 await shot("bank");
             }
             if (tick == 56)
             {
-                board.LookAtVehicle("A1", new(-7, 2.1f, 5.1f), 49);
+                board.LookAtVehicle("A1", new(7, 1.55f, 4.4f), 49);
                 check(board.WheelGap("A1") < .10f, "Tyres follow triangulated terrain");
                 await shot("truck");
+                CameraInput(Key.F2);
+                toast.Visible = false;
+                check(board.Quality == Detail.High, "Use high antialiasing");
+                await shot("detailed");
+                CameraInput(Key.F2);
+                toast.Visible = false;
+                check(board.Quality == Detail.Light, "Low-overhead world keeps its HUD resolution");
+                await shot("light");
+                CameraInput(Key.F2);
+                toast.Visible = false;
+                check(board.Quality == Detail.Standard, "Restore the original rendering preset");
             }
         }
+        CheckSound(check);
         var scoped = sample.Observe(new Audience(Perspective.Unit, "A1"));
         board.Present(scoped, "A1", 0);
         check(board.VisibleIds.SequenceEqual(["A1"]) && !board.HasWake("A3"),
@@ -95,6 +139,85 @@ internal partial class FieldDesk
         check(JsonData.Text(game.State) == initial, "Camera and motion effects never feed the simulation");
         Expand(false);
         board.Overview();
+        var start = content;
+        foreach (var (hour, weather, name) in new[] { (12, "rain", "rain"), (5, "clear", "night"), (18, "haze", "dusk") })
+        {
+            Prepare(start.Edit(start.Draft with { Environment = new Lighting(hour, weather) }), true);
+            Expand(true, true);
+            board.LookAtVehicle("A3", new(-12, 3.4f, 8), 57);
+            check(!board.Underwater && JsonData.Text(game.State) == initial, name + " only changes the presentation");
+            await shot(name);
+            if (weather == "rain" || name == "night")
+            {
+                var storm = new FieldSession(content);
+                storm.Play();
+                storm.Pause();
+                for (int t = 1; t <= 56; t++)
+                {
+                    storm.SingleStep();
+                    board.DisplaySample(storm.Observe(new Audience(Perspective.All), 0), .5f);
+                }
+                board.LookAtVehicle("A1", new(7, 1.55f, 4.4f), 49);
+                await shot(name + "-ground");
+                if (name == "night")
+                {
+                    check(board.Headlights > 0, "Only nearby road vehicles light the ground");
+                    board.Present(storm.Observe(new Audience(Perspective.Unit, "A2")), "A2", 0);
+                    check(board.Headlights == 0, "No lingering light from unshown traffic");
+                }
+            }
+        }
+        Prepare(start, true);
+    }
+
+    private void CheckSound(Action<bool, string> check)
+    {
+        using var bytes = new MemoryStream();
+        var mix = new FieldSound();
+        const int count = FieldSound.SampleRate / 5;
+        byte[] Capture()
+        {
+            bytes.SetLength(0);
+            mix.WritePcm(bytes, count);
+            return bytes.ToArray();
+        }
+        board.RenderAudio(mix);
+        var stereo = Capture();
+        check(stereo.Length == count * 4 && stereo.Any(b => b != 0), "Camera stereo 48 kHz, 16 bits");
+        mix.Stop();
+        check(Capture().All(b => b == 0), "No buffered sound after stopping");
+        board.RenderAudio(mix);
+        bytes.SetLength(0);
+        mix.WritePcm(bytes, 733);
+        mix.WritePcm(bytes, count - 733);
+        check(stereo.SequenceEqual(bytes.ToArray()), "Sound deterministic across block sizes");
+        mix.Volume = 0;
+        board.RenderAudio(mix);
+        check(Capture().All(b => b == 0), "Mute silences all sources");
+        mix.Volume = 1;
+        long Power(byte[] samples, int channel)
+        {
+            long sum = 0;
+            for (int i = channel * 2; i < samples.Length; i += 4)
+            {
+                int value = System.Buffers.Binary.BinaryPrimitives.ReadInt16LittleEndian(samples.AsSpan(i, 2));
+                sum += value * value;
+            }
+            return sum;
+        }
+        byte[] Render(float x, bool rain = false)
+        {
+            mix.Stop();
+            mix.Update(Transform3D.Identity, 1.65f, null, false, rain, [("ground", Vector3.Right * x, true)]);
+            return Capture();
+        }
+        var left = Render(-4);
+        var right = Render(4);
+        var far = Render(120);
+        check(Power(left, 0) > 3 * Power(left, 1) && Power(right, 1) > 3 * Power(right, 0),
+            "Sound pan follows the listener");
+        check(Power(left, 0) > 4 * Power(far, 0) && Power(Render(120, true), 0) > Power(far, 0),
+            "Distance attenuation and weather ambience");
     }
 }
 
@@ -109,6 +232,7 @@ internal partial class FieldBoard
             if (actor.Model.Visible) Pose(actor);
         DrawScene();
     }
+    internal int Headlights => headlights.Count(l => l.Visible);
     internal Transform3D Body(string id) => actors[id].Model.Transform;
     internal bool HasWake(string id) => actors[id].Model.Visible &&
         actors[id].Effect!.GetShaderParameter("drive").AsSingle() > .1f;

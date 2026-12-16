@@ -61,7 +61,7 @@ public partial class Main : Node
         Rect(root, 0, 0, 1440, 900, Ink);
         string? evidence = null;
 #if DEBUG
-        if (OS.GetCmdlineUserArgs() is ["--check-ui" or "--flight-preview" or "--check-fields", var folder])
+        if (OS.GetCmdlineUserArgs() is ["--check-ui" or "--flight-preview" or "--check-fields" or "--field-flight" or "--field-stills", var folder])
         {
             evidence = Path.GetFullPath(folder);
             if (Directory.Exists(evidence)) { GD.PrintErr("Evidence path already exists."); GetTree().Quit(2); return; }
@@ -71,6 +71,15 @@ public partial class Main : Node
 #endif
         try
         {
+            bool measure = OS.GetCmdlineUserArgs() is ["--measure-view", _];
+            if (measure)
+            {
+                evidence = OS.GetCmdlineUserArgs()[1];
+                OutputFiles.RequireUnused(evidence);
+                evidence = Path.GetFullPath(evidence);
+                Directory.CreateDirectory(evidence);
+                manualClock = true;
+            }
             library = new Library(evidence == null ? null : Path.Combine(evidence, "user"));
             choice = library.Standard;
             setup = new Preparation(choice.Resolve());
@@ -86,14 +95,22 @@ public partial class Main : Node
             Prepare();
             Guard(library.EnsureFolders);
             GD.Print($"Parallax Front {Product.Build} / {OS.GetName()} / {Active.Scenario.Id}");
+            if (measure)
+            {
+                EnterFields();
+                fieldDesk!.MeasureView(evidence!);
+                return;
+            }
 #if DEBUG
             if (evidence != null)
             {
                 if (OS.GetCmdlineUserArgs()[0] == "--flight-preview") CaptureFlight(evidence);
-                else if (OS.GetCmdlineUserArgs()[0] == "--check-fields")
+                else if (OS.GetCmdlineUserArgs()[0] is "--field-flight" or "--field-stills" or "--check-fields")
                 {
                     EnterFields();
-                    fieldDesk!.Check(evidence);
+                    string flag = OS.GetCmdlineUserArgs()[0];
+                    if (flag == "--check-fields") fieldDesk!.Check(evidence);
+                    else fieldDesk!.CaptureFlight(evidence, flag == "--field-stills");
                 }
                 else CheckUi(evidence);
             }
