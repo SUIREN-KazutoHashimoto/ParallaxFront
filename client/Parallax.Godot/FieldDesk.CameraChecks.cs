@@ -96,6 +96,52 @@ internal partial class FieldDesk
         check(rig.Gliding && rig.AdvanceView(10) && rig.Mode == CameraMode.Free && rig.Height < 20,
             "Shift R eases towards the selected unit");
 
+        // Drive the live input path with monotonic timestamps, independent of actual renderer speed.
+        static long At(int tenths) => tenths * System.Diagnostics.Stopwatch.Frequency / 10;
+        CameraInput(Key.Key5);
+        CameraInput(Key.Key6, glide: true);
+        for (int i = 0; i <= 30; i += 5) rig.Process(At(i), default);
+        var midway = rig.Position;
+        board.BlockInput = true;
+        board.BlockInput = false;
+        rig.Process(At(40), default);
+        check(rig.Gliding && midway.Y > mark.Y + 1 && rig.Position.DistanceTo(midway) < .002f,
+            "Suspending input holds the glide until an active frame resumes the clock");
+        rig.Process(At(400), default);
+        check(rig.Gliding && rig.Position.DistanceTo(midway) < .002f, "Discard an exceptionally long frame");
+        for (int i = 405; i <= 460; i += 5) rig.Process(At(i), default);
+        check(!rig.Gliding && rig.Position.DistanceTo(high) < .002f && game.Tick == 0,
+            "Two frames per second still complete the climb within nine active seconds");
+        CameraInput(Key.Key5);
+        CameraInput(Key.Key6, glide: true);
+        rig.AdvanceView(2);
+        var afterTwoSeconds = rig.Position;
+        CameraInput(Key.Key5);
+        CameraInput(Key.Key6, glide: true);
+        for (int i = 0; i <= 60; i += 20) rig.Process(At(i), default);
+        check(rig.Gliding && rig.Position.DistanceTo(afterTwoSeconds) < .002f && rig.Position.Y > mark.Y + 1,
+            "After an isolated stall a sustained half-fps display advances by one second per frame");
+
+        (Vector3 Eye, float Bearing) Hold(int interval)
+        {
+            CameraInput(Key.Key5);
+            rig.SuspendInput();
+            var controls = new FieldCamera.Controls(Vector3.Up, Vector2.Right);
+            for (int i = 0; i <= 20; i += interval) rig.Process(At(i), controls);
+            return (rig.Position, rig.Heading);
+        }
+        var steady = Hold(1);
+        var slow = Hold(5);
+        check(slow.Eye.Y > mark.Y + 25 && slow.Eye.DistanceTo(steady.Eye) < .002f &&
+            Mathf.Abs(slow.Bearing - steady.Bearing) < .002f, "Held climb and keyboard look agree at 2 and 10 fps");
+        rig.Process(At(25), default);
+        var stopped = rig.Position;
+        rig.Process(At(35), new FieldCamera.Controls(Vector3.Right, Vector2.Zero));
+        check(stopped == slow.Eye && rig.Position.DistanceTo(stopped) is > .01f and < 5 &&
+            JsonData.Text(game.State) == initial, "Release stops motion and a new press does not inherit a slow frame");
+        rig.SuspendInput();
+        CameraInput(Key.R);
+
         // Sample consecutive observed states at fractions of an interval. Production rendering follows
         // this same path, with the actual elapsed game time supplied by _Process.
         var sample = new FieldSession(content);

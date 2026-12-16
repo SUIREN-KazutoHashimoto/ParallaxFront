@@ -29,7 +29,7 @@ internal partial class FieldDesk : Control
     private FieldBoard board = null!;
     private Control panels = null!, cameraBar = null!, side = null!, lower = null!, body = null!;
     private Control? dialog;
-    private Label heading = null!, clock = null!, cameraStatus = null!, score = null!, status = null!;
+    private Label heading = null!, mapConditions = null!, clock = null!, cameraStatus = null!, score = null!, status = null!;
     private Label strip = null!, message = null!, title = null!;
     private Panel toast = null!;
     private Button follow = null!, fly = null!, skim = null!, overview = null!, back = null!, manage = null!, records = null!;
@@ -85,14 +85,51 @@ internal partial class FieldDesk : Control
         }, 22, 13, 51, 51);
         Text(panels, "PARALLAX", 84, 16, 165, 46, 24, White, Bold);
         Text(panels, "FRONT", 232, 16, 109, 46, 24, Mint, Bold);
-        heading = Text(panels, "", 360, 17, 188, 44, 18, White, Bold);
-        score = Text(panels, "", 541, 12, 298, 54, 22, White, Bold, Center);
+        heading = Text(panels, "", 346, 8, 194, 34, 17, White, Bold);
+        heading.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+        heading.MouseFilter = MouseFilterEnum.Stop;
+        mapConditions = Text(panels, "", 346, 40, 194, 27, 14, Muted);
+        score = Text(panels, "", 546, 12, 290, 54, 22, White, Bold, Center);
+        score.MouseFilter = MouseFilterEnum.Stop;
         Card(panels, 842, 15, 177, 48, Ink, Line, 8);
         status = Text(panels, "", 845, 15, 82, 48, 14, Mint, Bold, Center);
         clock = Text(panels, "", 925, 15, 89, 48, 19, White, Mono, Center);
         back = Button(panels, "直線コース", 1056, 18, 121, 42, Back, 15);
         manage = Button(panels, "MOD", 1187, 18, 86, 42, () => Guard(() => Catalog(false)), 15);
         records = Button(panels, "記録を開く", 1283, 18, 133, 42, () => Guard(() => Catalog(true)), 15);
+    }
+
+    private static string Weather(Lighting light) => light.Weather switch
+    {
+        "rain" => "雨", "haze" => "かすみ", _ => "晴れ"
+    };
+
+    private void MapTitle(FieldScenario scenario, string name)
+    {
+        var light = scenario.Environment;
+        var kind = scenario.Generation.Preset switch { "sea" => "海上", "ground" => "地上", _ => "統合" };
+        heading.Text = heading.TooltipText = name;
+        mapConditions.Text = $"{kind}    /    {light.Hour:00}:00   {Weather(light)}";
+    }
+
+    private void Scores()
+    {
+        // Leave room for the clock even with eight teams and six-digit scores.
+        var teams = view.Teams;
+        var all = string.Join("\n", teams.Select(t => $"{t.Id}    {t.Score}"));
+        if (score.TooltipText == all) return;
+        score.TooltipText = all;
+        for (int count = Math.Min(teams.Length, 3); count > 0; count--)
+        {
+            var label = string.Join("    ", teams.Take(count).Select(t => $"{Short(t.Id, 4)}  {t.Score:00}"))
+                + (count < teams.Length ? $"   +{teams.Length - count}" : "");
+            int size = 22;
+            while (size > 15 && Bold.GetStringSize(label, fontSize: size).X > score.Size.X) size--;
+            if (count > 1 && Bold.GetStringSize(label, fontSize: size).X > score.Size.X) continue;
+            if (score.GetThemeFontSize("font_size") != size) score.AddThemeFontSizeOverride("font_size", size);
+            score.Text = label;
+            return;
+        }
     }
 
     private void Toolbar()
@@ -133,7 +170,7 @@ internal partial class FieldDesk : Control
             return;
         }
         string time = EditingMap ? $"X {editX}   Z {editZ}" : $"T{game.Tick:0000}";
-        strip.Text = $"{heading.Text}     {score.Text}      {time}       {cameraStatus.Text}        WASD 移動   Q / E 上下   G 地表   M 音   H 表示   Tab 戻る";
+        strip.Text = $"{Short(heading.Text, 20)}     {score.Text}      {time}       {cameraStatus.Text}       WASD 移動   Q / E 上下   G 地表   M 音   H 表示   Tab 戻る";
     }
 
     internal void FitScreen(Rect2 bounds)
@@ -221,10 +258,8 @@ internal partial class FieldDesk : Control
         var unit = Draft.Roster.First(u => u.Id == selected);
         view = game.Observe(new Audience(perspective, perspective == Perspective.Team ? unit.Team : selected), 40);
         board.Present(view, selected, game.Status == Progress.Running && !manualClock ? game.Speed : 0);
-        string name = Draft.Generation.Preset switch { "sea" => "海上", "ground" => "地上", _ => "統合" };
-        heading.Text = $"{name}   /   {Short(Draft.ScenarioId, 11)}";
-        score.Text = string.Join("    ", view.Teams.Take(3).Select(t => $"{Short(t.Id, 4)}  {t.Score:00}"))
-            + (view.Teams.Length > 3 ? $"   +{view.Teams.Length - 3}" : "");
+        MapTitle(Draft, Draft.ScenarioId);
+        Scores();
         status.Text = setup ? "試合準備" : game.Result != null ? "終了" : game.IsReplay ? "再生" :
             game.Status == Progress.Running ? "観戦中" : "停止中";
         clock.Text = $"{(game.Limit - game.Tick) * .1:0.0}s";
@@ -332,6 +367,7 @@ internal partial class FieldDesk : Control
             case Key.Space when !setup: Toggle(); break;
             case Key.Right when !setup: Step(); break;
             case Key.Left when !setup && game.IsReplay: Seek(game.Tick - 1); break;
+            case Key.T when !setup && game.IsReplay: JumpToTick(); break;
             case Key.Key1 when !setup: Speed(1); break;
             case Key.Key4 when !setup: Speed(4); break;
             default: return;

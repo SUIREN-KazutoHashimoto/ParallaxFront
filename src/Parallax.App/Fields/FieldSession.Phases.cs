@@ -98,6 +98,8 @@ public sealed partial class FieldSession
     {
         long? next = Result == null && inputs.Count < schedule.Length ? schedule[inputs.Count] : null;
         checkpoints.Add(new(State, inputCursor, inputs.Count, next, events.Count, Scenario.Generation.Seed, Scenario.MatchSeed, 0));
+        // Rebuilt during verification, never part of the checkpoint's on-disk format.
+        headingSnapshots[Tick] = headings;
     }
 
     private SurveyFrame Calculate()
@@ -140,6 +142,7 @@ public sealed partial class FieldSession
             if (schedule.Length > 0 && schedule[0] == 0)
             {
                 checkpoints.Clear();
+                headingSnapshots.Clear();
                 OpenPhase();
             }
             Finish();

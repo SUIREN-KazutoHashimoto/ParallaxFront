@@ -10,7 +10,7 @@ client=client/Parallax.Godot
 godot_bin="${GODOT_BIN:-godot}"
 dotnet build "$client/Parallax.Godot.csproj" -c Debug
 "$godot_bin" --path "$client" --headless --import
-"$godot_bin" --path "$client" --audio-driver Dummy -- "$mode" "$out"
+bash tools/checked-godot.sh --path "$client" --audio-driver Dummy -- "$mode" "$out"
 test -s "$out/camera.json"
 if [[ "$mode" == "--field-stills" ]]; then
   python3 tools/check-flight.py "$out" --stills --out "$out/verification.json"

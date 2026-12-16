@@ -69,6 +69,7 @@ public sealed partial class FieldSession
         var child = new FieldSession(Content, modelId: ModelId, origin: ancestry);
         var plan = child.Rebase(inputs);
         child.State = point.State;
+        child.headings = headingSnapshots[point.State.Tick];
         child.RestoredTick = child.LastTick = point.State.Tick;
         child.inputCursor = plan.Count(b => b.AtTick < child.Tick);
         child.inputs.AddRange(plan.TakeWhile(b => b.AtTick <= child.Tick));
@@ -76,10 +77,12 @@ public sealed partial class FieldSession
         child.events.AddRange(events.Take(point.EventCount));
         // The new plan can insert a decision before a saved "next phase". Rebuild these cursors.
         child.checkpoints.Clear();
+        child.headingSnapshots.Clear();
         foreach (var before in checkpoints.TakeWhile(p => p.State.Tick < point.State.Tick))
         {
             int index = before.NextPhaseIndex;
             child.checkpoints.Add(before with { NextPhaseTick = index < child.schedule.Length ? child.schedule[index] : null });
+            child.headingSnapshots[before.State.Tick] = headingSnapshots[before.State.Tick];
         }
         child.Checkpoint();
         child.recorded = plan;

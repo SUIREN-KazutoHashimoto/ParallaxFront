@@ -1,4 +1,5 @@
 using Godot;
+using Stopwatch = System.Diagnostics.Stopwatch;
 
 namespace Parallax.Client;
 
@@ -14,6 +15,10 @@ internal sealed class FieldCamera(Camera3D lens)
     private float yaw, pitch;
     private float distance, clearance;
     private Vector3 inputVelocity;
+    internal readonly record struct Controls(Vector3 Axes, Vector2 Sight, bool Fast = false, bool Slow = false);
+    private Controls previousControls;
+    private long? previousFrame;
+    private bool previousFrameStalled;
     private readonly record struct View(Vector3 Position, float Yaw, float Pitch, float Fov);
     private sealed record Glide(View From, View To, float Duration, float Ratio, bool OverWater, CameraMode EndMode)
     {
@@ -162,6 +167,7 @@ internal sealed class FieldCamera(Camera3D lens)
     private void FlyBetween(View here, View saved, CameraMode endMode)
     {
         Free();
+        SuspendInput();
         (eye, yaw, pitch, lens.Fov) = here;
         float sea = islands?.Sea ?? float.MinValue;
         bool above = eye.Y >= sea && saved.Position.Y >= sea;
@@ -317,23 +323,52 @@ internal sealed class FieldCamera(Camera3D lens)
         Apply();
     }
 
-    public bool Process(double dt)
+    // Discard the interval outside the active viewport. Keep a pending glide at its current pose.
+    internal void SuspendInput()
     {
-        static int Down(Key key) => Input.IsPhysicalKeyPressed(key) ? 1 : 0;
-        var axes = new Vector3(Down(Key.D) - Down(Key.A), Down(Key.E) - Down(Key.Q), Down(Key.W) - Down(Key.S));
-        var sight = new Vector2(Down(Key.L) - Down(Key.J), Down(Key.K) - Down(Key.I));
-        if (sight != Vector2.Zero)
-            Look(sight * (float)Math.Min(dt, .12) * (Input.IsKeyPressed(Key.Ctrl) ? 95 : 435));
-        if (axes == Vector3.Zero)
+        previousFrame = null;
+        previousFrameStalled = false;
+        previousControls = default;
+        inputVelocity = default;
+    }
+
+    // Godot caps the engine delta on slow displays. Use monotonic time only for interactive
+    // navigation. Offline rendering drives Shot or AdvanceView directly from its own timeline.
+    internal bool Process(long now, Controls controls)
+    {
+        double elapsed = previousFrame is long before ? Stopwatch.GetElapsedTime(before, now).TotalSeconds : 0;
+        bool stalled = elapsed > 1.5;
+        // Ignore a single stall. If the display stays this slow, allow up to one second
+        // per frame to keep the controls usable without carrying a backlog forward.
+        if (stalled && previousFrameStalled) elapsed = 1;
+        else if (stalled || elapsed < 0)
         {
-            inputVelocity = default;
-            return sight != Vector2.Zero || AdvanceView(dt);
+            SuspendInput();
+            elapsed = 0;
         }
-        // Ease up to speed without letting the camera drift after releasing the keys.
+        previousFrameStalled = stalled;
+        previousFrame = now;
+        var (axes, sight, fast, slow) = controls;
+        bool changed = controls != previousControls;
+        previousControls = controls;
+        if (axes == Vector3.Zero) inputVelocity = default;
+        if (axes == Vector3.Zero && sight == Vector2.Zero) return AdvanceView(elapsed);
+
+        // Avoid charging an entire slow frame to a newly pressed key. For a continued hold,
+        // sample acceleration, clearance and altitude-dependent speed in small increments.
+        if (changed) elapsed = Math.Min(elapsed, .12);
+        int steps = Math.Max(1, (int)Math.Ceiling(elapsed * 60));
+        double dt = elapsed / steps;
         var target = axes.Normalized();
         if (target.Dot(inputVelocity) < 0) inputVelocity = default;
-        inputVelocity = inputVelocity.Lerp(target, 1f - Mathf.Exp(-18f * (float)Math.Min(dt, .15)));
-        Move(inputVelocity, dt, Input.IsKeyPressed(Key.Shift), Input.IsKeyPressed(Key.Ctrl));
+        float ease = 1f - Mathf.Exp(-18f * (float)dt);
+        for (int i = 0; i < steps; i++)
+        {
+            if (sight != Vector2.Zero) Look(sight * (float)dt * (slow ? 95 : 435));
+            if (axes == Vector3.Zero) continue;
+            inputVelocity = inputVelocity.Lerp(target, ease);
+            Move(inputVelocity, dt, fast, slow);
+        }
         return true;
     }
 

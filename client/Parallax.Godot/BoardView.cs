@@ -158,7 +158,7 @@ internal partial class BoardView : SpectatorViewport
             }
             changed = true;
         }
-        changed |= Fly(delta);
+        changed |= Fly();
         if (changed) DrawScene();
         MixAudio(audible);
     }

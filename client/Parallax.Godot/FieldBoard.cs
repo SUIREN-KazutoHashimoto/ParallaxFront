@@ -121,9 +121,18 @@ internal partial class FieldBoard : SpectatorViewport
         var ids = next.Units.Select(u => u.Id).ToHashSet(StringComparer.Ordinal);
         foreach (var (id, actor) in actors) if (!ids.Contains(id)) actor.Model.Visible = false;
         var offsets = SharedCells(next);
-        foreach (var unit in next.Units)
+        for (int i = 0; i < next.Units.Length; i++)
         {
+            var unit = next.Units[i];
             var actor = Resolve(unit);
+            // Derive the pose from this view even after a seek or a change of audience.
+            float yaw = next.Headings.IsEmpty ? 0 : next.Headings[i] switch
+            {
+                SurveyHeading.North => Mathf.Pi / 2,
+                SurveyHeading.West => -Mathf.Pi,
+                SurveyHeading.South => -Mathf.Pi / 2,
+                _ => 0
+            };
             var center = terrain.At(unit.Position);
             var target = center + offsets.GetValueOrDefault(unit.Id);
             var travel = center - actor.CellCenter;
@@ -136,9 +145,7 @@ internal partial class FieldBoard : SpectatorViewport
                 actor.WakeStart = null;
                 actor.Start = actor.Target = target;
                 actor.Fraction = 1;
-                if (discontinuity || next.Tick == 0) actor.TargetYaw = 0;
-                else if (travel.X != 0 || travel.Z != 0) actor.TargetYaw = -Mathf.Atan2(travel.Z, travel.X);
-                actor.StartYaw = actor.TargetYaw;
+                actor.StartYaw = actor.TargetYaw = yaw;
             }
             else if (actor.Target != target)
             {
@@ -146,7 +153,7 @@ internal partial class FieldBoard : SpectatorViewport
                 if (actor.Fraction < 1) Pose(actor);
                 actor.Start = actor.Fraction < 1 ? actor.Model.Position : actor.Target;
                 actor.StartYaw = actor.Fraction < 1 ? actor.Model.Rotation.Y : actor.TargetYaw;
-                if (travel.X != 0 || travel.Z != 0) actor.TargetYaw = -Mathf.Atan2(travel.Z, travel.X);
+                actor.TargetYaw = yaw;
                 actor.Target = target;
                 actor.Fraction = 0;
                 // Continuous travel over a new cell boundary should not abruptly stop the wash.
@@ -195,7 +202,7 @@ internal partial class FieldBoard : SpectatorViewport
     public override void _Process(double delta)
     {
         if (terrain == null || !IsVisibleInTree()) return;
-        bool changed = Fly(delta);
+        bool changed = Fly();
         if (rate > 0 && view != null)
         {
             var dt = (float)delta * rate;

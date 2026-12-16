@@ -4,10 +4,9 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 dest="$(realpath -m "${1:?Provide an unused output directory}")"
 test ! -e "$dest" || { echo "Output already exists" >&2; exit 2; }
-godot_bin="${GODOT_BIN:-godot}"
 client=client/Parallax.Godot
 dotnet build "$client/Parallax.Godot.csproj" -c Debug
-"$godot_bin" --path "$client" --audio-driver Dummy -- --check-ui "$dest"
+bash tools/checked-godot.sh --path "$client" --audio-driver Dummy -- --check-ui "$dest"
 python3 handoff/tools/check_mods.py --actual-lock "$dest/late-bell.lock.json" --actual-trace "$dest/late-bell.ndjson"
 python3 - "$dest" <<'PY'
 from pathlib import Path

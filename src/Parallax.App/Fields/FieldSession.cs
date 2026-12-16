@@ -1,18 +1,27 @@
 using System.Collections.Immutable;
+using System.Text.Json.Serialization;
 using Parallax.Core;
 using Parallax.Core.Fields;
 
 namespace Parallax.App.Fields;
 
+public enum SurveyHeading : byte { East, South, West, North }
+
 /// <summary>The only per-tick data sent to the field renderer. No future tasks or pending notices.</summary>
 public sealed record SurveyView(long Tick, ImmutableArray<SurveyUnit> Units, ImmutableArray<SurveyTeam> Teams,
-    ImmutableArray<FieldTask> OpenTasks, ImmutableArray<SurveyEvent> History, SurveyResult? Result);
+    ImmutableArray<FieldTask> OpenTasks, ImmutableArray<SurveyEvent> History, SurveyResult? Result)
+{
+    // Parallel to the projected Units. Editor previews without a history use the initial heading.
+    [JsonIgnore] public ImmutableArray<SurveyHeading> Headings { get; internal init; } = [];
+}
 
 public sealed partial class FieldSession
 {
     private const long Interval = TimeSpan.TicksPerSecond / FieldScenario.TickHz;
     private readonly List<SurveyEvent> events;
     private readonly List<FieldCheckpoint> checkpoints = [];
+    private readonly Dictionary<long, ImmutableArray<SurveyHeading>> headingSnapshots = [];
+    private ImmutableArray<SurveyHeading> headings;
     private long accumulator;
     public Guid Id { get; }
     public string? ModelId { get; }
@@ -42,6 +51,7 @@ public sealed partial class FieldSession
         Content = content;
         var initial = SurveyBoard.Initial(FieldValidator.Validate(Scenario));
         State = initial.State;
+        headings = [.. Enumerable.Repeat(SurveyHeading.East, State.Units.Length)];
         Origin = origin;
         if (origin != null) RegisterChanges(origin);
         originalTimes = Scenario.PhaseTimesSeconds.Select(t => (long)t * FieldScenario.TickHz).ToHashSet();
@@ -62,9 +72,11 @@ public sealed partial class FieldSession
         Content = finished.Content;
         events = finished.events;
         checkpoints = finished.checkpoints;
+        headingSnapshots = finished.headingSnapshots;
         inputs = finished.inputs;
         schedule = finished.schedule;
         State = InitialState;
+        headings = headingSnapshots[State.Tick];
         LastTick = finished.LastTick;
         Status = Progress.Paused;
     }
@@ -104,17 +116,42 @@ public sealed partial class FieldSession
         if (!IsReplay || tick < 0 || tick > LastTick) throw new ArgumentOutOfRangeException(nameof(tick));
         var point = checkpoints.Last(s => s.State.Tick <= tick);
         State = point.State;
+        headings = headingSnapshots[point.State.Tick];
         inputCursor = point.InputCursor;
         RestoredTick = State.Tick;
-        while (State.Tick < tick) State = Calculate().State;
+        while (State.Tick < tick) AdvanceState(Calculate().State);
         accumulator = 0;
         Status = Result == null ? Progress.Paused : Progress.Finished;
+    }
+
+    // SurveyBoard preserves the fixed ID order. Face the last committed step, even while waiting.
+    // Only turns require a new array. Views and in-memory checkpoints can keep the old one.
+    private void AdvanceState(SurveyState next)
+    {
+        ImmutableArray<SurveyHeading>.Builder? turns = null;
+        for (int i = 0; i < next.Units.Length; i++)
+        {
+            var from = State.Units[i].Position;
+            var to = next.Units[i].Position;
+            if (from == to) continue;
+            var heading = (to.X - from.X, to.Z - from.Z) switch
+            {
+                (> 0, _) => SurveyHeading.East,
+                (< 0, _) => SurveyHeading.West,
+                (_, > 0) => SurveyHeading.South,
+                (_, < 0) => SurveyHeading.North,
+                _ => headings[i]
+            };
+            if (headings[i] != heading) (turns ??= headings.ToBuilder())[i] = heading;
+        }
+        if (turns != null) headings = turns.MoveToImmutable();
+        State = next;
     }
 
     private void Step()
     {
         var frame = Calculate();
-        State = frame.State;
+        AdvanceState(frame.State);
         if (!IsReplay)
         {
             events.AddRange(frame.Events);
@@ -130,12 +167,19 @@ public sealed partial class FieldSession
     {
         if (historyLimit < 0) throw new ArgumentOutOfRangeException(nameof(historyLimit));
         bool all = audience.Kind == Perspective.All;
-        var units = State.Units.Where(u => all || audience.Kind switch
+        var units = State.Units;
+        var visibleHeadings = headings;
+        if (!all)
         {
-            Perspective.Team => u.Team == audience.Id,
-            Perspective.Unit => u.Id == audience.Id,
-            _ => false
-        }).ToImmutableArray();
+            var visible = Enumerable.Range(0, State.Units.Length).Where(i => audience.Kind switch
+            {
+                Perspective.Team => State.Units[i].Team == audience.Id,
+                Perspective.Unit => State.Units[i].Id == audience.Id,
+                _ => false
+            }).ToArray();
+            units = [.. visible.Select(i => State.Units[i])];
+            visibleHeadings = [.. visible.Select(i => headings[i])];
+        }
         if (units.Length == 0) throw new ArgumentException("Unknown audience.", nameof(audience));
         var teams = all ? State.Teams : State.Teams.Where(t => t.Id == units[0].Team).ToImmutableArray();
         var open = all
@@ -149,6 +193,7 @@ public sealed partial class FieldSession
                 e.Reason.StartsWith("policy-", StringComparison.Ordinal) && e.TeamId == units[0].Team ||
                 e.UnitId != null && ids.Contains(e.UnitId) && e.Reason != "point"))
             .Take(historyLimit).Reverse().Select((e, i) => all ? e : e with { Sequence = i }).ToImmutableArray();
-        return new(Tick, units, teams, [.. open.OrderBy(t => t.Id, StringComparer.Ordinal)], history, Result);
+        return new(Tick, units, teams, [.. open.OrderBy(t => t.Id, StringComparer.Ordinal)], history, Result)
+            { Headings = visibleHeadings };
     }
 }

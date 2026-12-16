@@ -18,6 +18,8 @@ internal partial class FieldDesk
     private Label actor = null!, reason = null!, information = null!, timer = null!, notices = null!;
     private Button toggle = null!, step = null!, normal = null!, fast = null!, last = null!;
     private Button compareFromResult = null!;
+    private Button jump = null!;
+    private LineEdit jumpInput = null!;
     private HSlider timeline = null!;
     private bool syncTime;
 
@@ -81,6 +83,36 @@ internal partial class FieldDesk
         Refresh();
     }
 
+    private void JumpToTick()
+    {
+        if (!game.IsReplay) return;
+        if (game.Status == Progress.Running) Pause();
+        var card = Modal("再生位置を指定", $"0 〜 {game.LastTick} tick    /    10 tick で 1 秒です。", 538, 222);
+        var input = jumpInput = Ui.Input(card, 30, 112, 200, 52);
+        input.MaxLength = 0; // Do not silently turn a longer, out-of-range paste into a valid tick.
+        input.Text = game.Tick.ToString();
+        var hint = Text(card, "Enter  で移動      Esc  で閉じる", 30, 172, 478, 34, 15, Muted);
+        void Submit()
+        {
+            if (!long.TryParse(input.Text.Trim(), System.Globalization.NumberStyles.None,
+                    System.Globalization.CultureInfo.InvariantCulture, out var tick) || tick > game.LastTick)
+            {
+                hint.Text = $"0 から {game.LastTick} までの整数を入力してください。";
+                Tint(hint, Red);
+                input.GrabFocus();
+                input.SelectAll();
+                return;
+            }
+            CloseDialog();
+            Seek(tick);
+        }
+        Text(card, "tick", 244, 112, 70, 52, 17, White, Mono);
+        Button(card, "移動", 330, 112, 178, 52, Submit, 17, true);
+        input.TextSubmitted += _ => Submit();
+        input.GrabFocus();
+        input.SelectAll();
+    }
+
     private void Speed(int value)
     {
         game.SetSpeed(value);
@@ -137,9 +169,12 @@ internal partial class FieldDesk
         step = Button(lower, "1 tick   →", 184, 19, 115, 51, Step, 16);
         normal = Button(lower, "×1", 315, 19, 74, 51, () => Speed(1));
         fast = Button(lower, "×4", 397, 19, 74, 51, () => Speed(4));
-        timer = Text(lower, "", 477, 20, game.IsReplay ? 194 : 330, 49, 16, Muted, Mono, Center);
         if (game.IsReplay)
+        {
+            jump = Button(lower, "", 484, 19, 183, 51, JumpToTick, 16, tooltip: "再生位置を指定   T");
             branchSettings = Button(lower, "ここで分岐", 680, 19, 144, 51, () => Guard(BranchOptions), 16);
+        }
+        else timer = Text(lower, "", 477, 20, 330, 49, 16, Muted, Mono, Center);
         last = Button(lower, "結果", 836, 19, 159, 51, () =>
         {
             if (game.IsReplay && game.Result == null) Guard(ChooseComparison);
@@ -152,7 +187,10 @@ internal partial class FieldDesk
         }, 23, 84, 968, 25);
         timeline.AddThemeColorOverride("grabber_area", Mint);
         timeline.ValueChanged += value => { if (!syncTime) Seek((long)value); };
-        Text(lower, "Space  停止・再開     →  1 tick     PgUp / PgDn  駒を選択     右ドラッグ  見回す     Q / E  上下     H  表示切替", 21, 115, 975, 34, 15);
+        var keys = game.IsReplay
+            ? "Space  停止・再開    ← →  1 tick    T  再生位置    PgUp / PgDn  駒を選択    右ドラッグ  見回す    H  表示切替"
+            : "Space  停止・再開     →  1 tick     PgUp / PgDn  駒を選択     右ドラッグ  見回す     Q / E  上下     H  表示切替";
+        Text(lower, keys, 21, 115, 975, 34, 15);
     }
 
     private static string Describe(string code) => code switch
@@ -192,14 +230,14 @@ internal partial class FieldDesk
         step.Disabled = game.Status != Progress.Paused;
         if (game.IsReplay)
         {
+            jump.Text = $"T {game.Tick} / {game.LastTick}";
             branchSettings.Disabled = saved == null || game.Tick >= game.LastTick;
             last.Text = game.Result == null ? "比較" : "結果";
         }
+        else timer.Text = $"T {game.Tick:0000} / {timeline.MaxValue:0000}     {game.Tick * .1:0.0} s";
         last.Disabled = game.Result == null && !game.IsReplay;
         Paint(normal, game.Speed == 1);
         Paint(fast, game.Speed == 4);
-        timer.Text = game.IsReplay ? $"T{game.Tick} / {game.LastTick}" :
-            $"T {game.Tick:0000} / {timeline.MaxValue:0000}     {game.Tick * .1:0.0} s";
         syncTime = true;
         timeline.Value = game.Tick;
         syncTime = false;

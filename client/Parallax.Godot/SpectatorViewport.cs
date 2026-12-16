@@ -1,5 +1,6 @@
 using Godot;
 using static Parallax.Client.Ui;
+using Stopwatch = System.Diagnostics.Stopwatch;
 
 namespace Parallax.Client;
 
@@ -14,6 +15,7 @@ internal abstract partial class SpectatorViewport : Control
     private TextureRect texture = null!;
     private bool looking;
     private Vector2 pointer;
+    private readonly HashSet<Key> pressed = [];
     public event Action? CameraChanged;
     private static bool muted;
     private static Detail preferred;
@@ -48,7 +50,11 @@ internal abstract partial class SpectatorViewport : Control
         set
         {
             field = value;
-            if (value) Audio?.Stop();
+            if (value)
+            {
+                Audio?.Stop();
+                SuspendInput();
+            }
         }
     }
     public bool Clean { get; set; }
@@ -77,7 +83,11 @@ internal abstract partial class SpectatorViewport : Control
         }, 0, 0, Size.X, Size.Y);
         texture.ShowBehindParent = true;
         SetQuality(preferred);
-        VisibilityChanged += () => { if (IsVisibleInTree()) SetQuality(preferred); };
+        VisibilityChanged += () =>
+        {
+            SuspendInput();
+            if (IsVisibleInTree()) SetQuality(preferred);
+        };
         Resized += () =>
         {
             viewport.Size = (Vector2I)Size;
@@ -136,19 +146,50 @@ internal abstract partial class SpectatorViewport : Control
         QueueRedraw();
         CameraChanged?.Invoke();
     }
-    protected bool Fly(double delta) =>
-        !BlockInput && GetViewport().GuiGetFocusOwner() is not LineEdit && GetWindow().HasFocus() && Rig.Process(delta);
+
+    private bool CanFly => !BlockInput && IsVisibleInTree() && GetViewport().GuiGetFocusOwner() is not LineEdit
+        && GetWindow().HasFocus();
+
+    private void SuspendInput()
+    {
+        pressed.Clear();
+        Rig?.SuspendInput();
+    }
+
+    protected bool Fly()
+    {
+        if (!CanFly) { SuspendInput(); return false; }
+        int Down(Key key) => pressed.Contains(key) || Godot.Input.IsPhysicalKeyPressed(key) ? 1 : 0;
+        var axes = new Vector3(Down(Key.D) - Down(Key.A), Down(Key.E) - Down(Key.Q), Down(Key.W) - Down(Key.S));
+        var sight = new Vector2(Down(Key.L) - Down(Key.J), Down(Key.K) - Down(Key.I));
+        var controls = new FieldCamera.Controls(axes, sight, pressed.Contains(Key.Shift) || Godot.Input.IsKeyPressed(Key.Shift),
+            pressed.Contains(Key.Ctrl) || Godot.Input.IsKeyPressed(Key.Ctrl));
+        pressed.Clear();
+        return Rig.Process(Stopwatch.GetTimestamp(), controls);
+    }
 
     public void EndLook()
     {
+        // The owner can be leaving the tree after its child viewport has already detached.
+        bool active = IsInsideTree() && GetWindow().HasFocus();
+        if (!active) SuspendInput();
         if (!looking) return;
         looking = false;
         Godot.Input.MouseMode = Godot.Input.MouseModeEnum.Visible;
-        GetViewport().WarpMouse(pointer);
+        if (active) GetViewport().WarpMouse(pointer);
     }
 
     public override void _Input(InputEvent input)
     {
+        // A quick tap may be pressed and released between two frames of a slow renderer.
+        if (input is InputEventKey { Pressed: true, Echo: false } key &&
+            key.PhysicalKeycode is Key.W or Key.A or Key.S or Key.D or Key.Q or Key.E or Key.I or Key.J or Key.K or Key.L &&
+            CanFly)
+        {
+            pressed.Add(key.PhysicalKeycode);
+            if (key.ShiftPressed) pressed.Add(Key.Shift);
+            if (key.CtrlPressed) pressed.Add(Key.Ctrl);
+        }
         if (!looking) return;
         if (input is InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: false } ||
             input is InputEventKey { Keycode: Key.Escape } || BlockInput)

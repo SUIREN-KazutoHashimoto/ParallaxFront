@@ -210,8 +210,7 @@ internal partial class FieldDesk
             Notify("試合設定を適用しました");
         }));
         Text(body, "同着時    " + (Draft.ScoreRule.Simultaneous == "share" ? "各陣営に加点" : "陣営 ID の昇順で 1 陣営に加点"), 0, 326, 320, 32, 15, Muted);
-        string weather = Draft.Environment.Weather switch { "rain" => "雨", "haze" => "かすみ", _ => "晴れ" };
-        Text(body, $"現地時刻    {Draft.Environment.Hour:00}:00     {weather}", 0, 363, 320, 30, 15, Muted);
+        Text(body, $"現地時刻    {Draft.Environment.Hour:00}:00     {Weather(Draft.Environment)}", 0, 363, 320, 30, 15, Muted);
         phaseSettings = Button(body, "", 0, 405, 320, 46, PhaseOptions, 16);
         placementSettings = Button(body, "", 0, 462, 320, 46, PlannerOptions, 16);
         RefreshPlacement();

@@ -161,8 +161,10 @@ internal partial class FieldDesk
     private void RedrawEditor(bool reset = false)
     {
         var s = Editing;
-        heading.Text = currentName == "" ? "マップ編集" : Short(currentName, 11);
+        MapTitle(s, currentName == "" ? "マップ編集" : currentName);
         status.Text = "編集中";
+        score.TooltipText = "";
+        score.AddThemeFontSizeOverride("font_size", 20);
         score.Text = $"{s.Teams.Length} 陣営     {s.Roster.Length} 駒";
         clock.Text = $"{s.TimeLimitSeconds}s";
         mapInfo.Text = $"{s.Map.Width} × {s.Map.Depth}";

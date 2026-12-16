@@ -56,6 +56,17 @@ internal partial class FieldDesk
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
             await Shot("integrated");
             Require(board.VisibleIds.Length == 8 && game.Status == Progress.Ready, "Ready on four layers");
+            MapTitle(Draft, "twincape-morning");
+            Require(heading.Text == "twincape-morning" && Ui.Bold.GetStringSize(heading.Text,
+                fontSize: heading.GetThemeFontSize("font_size")).X <= heading.Size.X &&
+                mapConditions.Text.Contains($"{Draft.Environment.Hour:00}:00") &&
+                mapConditions.Text.Contains(Weather(Draft.Environment)), "Long map name fits above time and weather");
+            var longest = new string('W', 48);
+            MapTitle(Draft, longest);
+            Require(heading.TooltipText == longest && heading.Position.X + heading.Size.X <= score.Position.X &&
+                    heading.TextOverrunBehavior == TextServer.OverrunBehavior.TrimEllipsis,
+                "Full identifier available on hover without overlapping the score");
+            Refresh();
             foreach (var layer in new[] { "ground", "air", "surface", "underwater" })
             {
                 var u = view.Units.First(row => row.Layer == layer);
@@ -127,6 +138,7 @@ internal partial class FieldDesk
             timeline.Value = 19;
             Require(game.Id == id && game.IsReplay && JsonData.Text(view) == state19, "Replay reproduces private projection");
             await Shot("replay");
+            await CheckJump(Press, Require, Shot);
             CloseDialog();
             Prepare(content);
             Press(start);
@@ -188,6 +200,48 @@ internal partial class FieldDesk
             GD.PrintErr($"Field UI check failed: {e}");
             GetTree().Quit(1);
         }
+    }
+
+    private async Task CheckJump(Action<Button> press, Action<bool, string> check, Func<string, Task> shot)
+    {
+        void Keypress(Key key) => _UnhandledKeyInput(new InputEventKey { Pressed = true, Keycode = key });
+        void Submit(string value)
+        {
+            jumpInput.Text = value;
+            jumpInput.EmitSignal(LineEdit.SignalName.TextSubmitted, value);
+        }
+
+        Select("A2");
+        press(follow);
+        timeline.Value = 78;
+        press(toggle);
+        Keypress(Key.T);
+        check(board.BlockInput && dialog != null && jumpInput.Text == "78" &&
+              game.Status == Progress.Paused, "T pauses replay at the playhead for exact input");
+        foreach (var invalid in new[] { "", "-1", "3.5", "1000000000000000000000000", (game.LastTick + 1).ToString() })
+        {
+            Submit(invalid);
+            check(board.BlockInput && dialog != null && game.Tick == 78, "Invalid seek leaves clock untouched: " + invalid);
+        }
+        Keypress(Key.Escape);
+        check(!board.BlockInput && dialog == null && game.Tick == 78, "Cancel keeps replay paused at the same tick");
+        press(jump);
+        jumpInput.Text = "43";
+        await shot("replay-jump");
+        Submit("43");
+        check(!board.BlockInput && game.Tick == 43 && timeline.Value == 43 && board.VisibleIds.SequenceEqual(["A2"]) &&
+              view.Units.Single().Position.Z == 17 && board.Body("A2").Basis.X.Z > .99f,
+            "Rewind into a stopped interval restores the projected aircraft heading");
+        press(step);
+        press(step);
+        check(game.Tick == 45 && view.Units.Single().Position.Z == 18 && board.Body("A2").Basis.X.Z > .99f,
+            "Step through a waypoint without snapping the nose around");
+        press(jump);
+        Submit(game.LastTick.ToString());
+        check(game.Result != null && game.Tick == game.LastTick, "Jump to final tick");
+        press(jump);
+        Submit("0");
+        check(game.Tick == 0 && game.Status == Progress.Paused, "Jump back to initial tick");
     }
 }
 #endif
