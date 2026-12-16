@@ -208,7 +208,14 @@ internal partial class FieldDesk
         Text(body, "同着時    " + (Draft.ScoreRule.Simultaneous == "share" ? "各陣営に加点" : "陣営 ID の昇順で 1 陣営に加点"), 0, 326, 320, 32, 15, Muted);
         Text(body, $"現地時刻    {Draft.Environment.Hour:00}:00     {Draft.Environment.Weather}", 0, 363, 320, 30, 15, Muted);
         Text(body, $"データ    {Short(content.Lock.Scenario, 24)}", 0, 400, 320, 32, 15, Mint);
-        Text(body, "初期配置    手動", 0, 443, 320, 32, 16, White, Bold);
+        placementSettings = Button(body, "", 0, 458, 320, 53, PlannerOptions, 16);
+        RefreshPlacement();
+    }
+
+    private void RefreshPlacement()
+    {
+        int total = Draft.Teams.Count(t => t.Placement == "localLlm");
+        placementSettings.Text = total > 0 ? $"初期配置    LLM  {total} 陣営   →" : "初期配置    手動   /   LLM 設定  →";
     }
 
     private void RefreshSetup()
@@ -220,5 +227,6 @@ internal partial class FieldDesk
         detail.Text = $"X {u.Position.X}   Y {u.Position.Y}   Z {u.Position.Z}";
         conditions.Text = $"{Draft.TimeLimitSeconds} 秒    /    {Draft.ScoreRule.Limit} 点先取    /    {Draft.Teams.Length} 陣営";
         if (page == 1) UpdatePlace();
+        if (page == 2) RefreshPlacement();
     }
 }

@@ -23,9 +23,12 @@ internal partial class FieldDesk
     private void Start()
     {
         GetViewport().GuiReleaseFocus();
-        if (Draft.Teams.Any(t => t.Placement != "manual"))
-            throw new ValidationError("INPUT", "自動配置の設定を確認してください");
-        var session = new FieldSession(content);
+        BeginPlacement();
+    }
+
+    private void Launch(FieldContent candidate)
+    {
+        var session = new FieldSession(candidate);
         writer = new FieldRecording(library.Match(session.Id), session);
         saved = null;
         SwitchTo(session);

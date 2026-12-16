@@ -14,6 +14,7 @@ internal sealed class Archipelago(FieldScenario s)
     public ImageTexture Grain { get; } = NoiseMap();
     private readonly Relief relief = new(s.Map, s.Generation.Seed);
     public float Height(float x, float z) => relief.Height(x, z);
+    internal float Height(float x, float z, out Vector2 slope) => relief.Height(x, z, out slope);
 
     public void Build(Node3D parent)
     {
@@ -31,6 +32,7 @@ internal sealed class Archipelago(FieldScenario s)
         ocean.SetShaderParameter("sea_level", Sea);
         Illuminate(parent, sky, islands, ocean);
         relief.Build(parent, islands, ocean, Sea);
+        CoastSettlements.Build(parent, this, s);
         Forest.PlantField(parent, this, s);
     }
 
@@ -54,27 +56,43 @@ internal sealed class Archipelago(FieldScenario s)
         islands.SetShaderParameter("rain", rain ? 1f : 0f);
         ocean.SetShaderParameter("wind", rain ? 1f : haze ? .19f : .33f);
         ocean.SetShaderParameter("daylight", light);
-        parent.AddChild(new WorldEnvironment
+        float mist = rain ? .00155f : haze ? .00108f : .00045f;
+        var atmosphere = new WorldEnvironment
         {
             Environment = new Godot.Environment
             {
                 BackgroundMode = Godot.Environment.BGMode.Sky,
                 Sky = new Sky { SkyMaterial = sky, RadianceSize = Sky.RadianceSizeEnum.Size128 },
                 AmbientLightSource = Godot.Environment.AmbientSource.Color,
-                AmbientLightColor = new Color("809fd1").Lerp(new("c7d6e5"), light),
-                AmbientLightEnergy = .29f + .10f * light + .08f * cloud,
+                AmbientLightColor = new Color("809fd1").Lerp(new("d4e0ee"), light),
+                AmbientLightEnergy = .30f + .19f * light + .04f * cloud,
                 ReflectedLightSource = Godot.Environment.ReflectionSource.Sky,
                 FogEnabled = true,
                 FogLightColor = new Color("364865").Lerp(new Color("a8bed3")
                     .Lerp(new("ebb69a"), lowSun).Lerp(new("b3bdc5"), cloud), light),
                 FogLightEnergy = .32f + .25f * light,
                 FogSunScatter = .012f * (1 - cloud),
-                FogDensity = rain ? .00155f : haze ? .00108f : .00041f,
+                FogDensity = mist,
                 FogSkyAffect = .09f,
                 TonemapMode = Godot.Environment.ToneMapper.Filmic,
                 TonemapExposure = 1.09f
             }
-        });
+        };
+        // The mist layer has finite thickness. Looking down from high above it must not
+        // obscure the field. Only the world environment changes, never the underwater copy.
+        void ThinMist()
+        {
+            var eye = atmosphere.GetViewport().GetCamera3D();
+            if (eye == null) return;
+            float height = Math.Max(0, eye.GlobalPosition.Y - Sea);
+            float column = height * mist / (.094f + cloud * .11f);
+            float density = mist / Mathf.Sqrt(1 + column * column);
+            if (Math.Abs(atmosphere.Environment.FogDensity - density) > .0000001f)
+                atmosphere.Environment.FogDensity = density;
+        }
+        atmosphere.TreeEntered += () => RenderingServer.FramePreDraw += ThinMist;
+        atmosphere.TreeExiting += () => RenderingServer.FramePreDraw -= ThinMist;
+        parent.AddChild(atmosphere);
         var sun = new DirectionalLight3D
         {
             LightColor = direct,
@@ -116,7 +134,7 @@ internal sealed class Archipelago(FieldScenario s)
             using var shelf = new FastNoiseLite { Seed = seed, Frequency = .015f, FractalOctaves = 3 };
             using var ridges = new FastNoiseLite
             {
-                Seed = seed ^ 7384, Frequency = .00093f, FractalOctaves = 5, FractalGain = .47f,
+                Seed = seed ^ 7384, Frequency = .00062f, FractalOctaves = 3, FractalGain = .34f,
                 FractalType = FastNoiseLite.FractalTypeEnum.Ridged
             };
             float sea = map.SeaLevel * Vertical;
@@ -127,20 +145,28 @@ internal sealed class Archipelago(FieldScenario s)
                 float x = xs[i], z = zs[j];
                 float u = Math.Clamp(x, 0, lastX), v = Math.Clamp(z, 0, lastZ);
                 float d = 8 + new Vector2(Math.Max(0, Math.Abs(x - u) - 8), Math.Max(0, Math.Abs(z - v) - 8)).Length();
-                float y = Interpolate(map, u, v, shelf);
-                if (d > Spacing * .5f)
+                float y;
+                if (d > 200)
                 {
-                    // Extend the outer half-cells unchanged. Break up the islands beyond them.
-                    float noise = shelf.GetNoise2D(x, z);
-                    float offshore = Mathf.SmoothStep(8, 115 + 76 * noise, d);
-                    y = Mathf.Lerp(y, sea - 15 + noise * 12, offshore)
-                        + 6 * noise * Mathf.SmoothStep(8, 40, d) * (1 - offshore);
-                    if (d > 230)
+                    // The horizon has progressively coarser triangles. Only the long wavelengths
+                    // of a coastal shelf and folded ridgelines survive at that resolution.
+                    float ridge = ridges.GetNoise2D(x, z);
+                    float mass = shelf.GetNoise2D(x * .032f, z * .032f);
+                    float foothills = shelf.GetNoise2D(x * .092f, z * .092f);
+                    float summit = Mathf.SmoothStep(-.18f, .85f, .11f + .39f * ridge + .63f * mass);
+                    float fold = Mathf.SmoothStep(0, .75f, ridge) * 12 + 16 * foothills;
+                    y = sea - 15 + Mathf.SmoothStep(200, 1310, d) * summit * (155 + fold);
+                }
+                else
+                {
+                    y = Interpolate(map, u, v, shelf);
+                    if (d > Spacing * .5f)
                     {
-                        float ridge = ridges.GetNoise2D(x, z);
-                        float coast = shelf.GetNoise2D(x * .045f, z * .045f);
-                        float summit = Math.Max(0, .02f + .62f * ridge + coast);
-                        y += Mathf.SmoothStep(230, 1290, d) * summit * (285 + 35 * noise);
+                        float noise = shelf.GetNoise2D(x, z);
+                        float offshore = Mathf.SmoothStep(8, 115 + 76 * noise, d);
+                        float floor = sea - 15 + noise * 12 * (1 - Mathf.SmoothStep(96, 200, d));
+                        y = Mathf.Lerp(y, floor, offshore)
+                            + 6 * noise * Mathf.SmoothStep(8, 40, d) * (1 - offshore);
                     }
                 }
                 heights[i, j] = y;
@@ -154,15 +180,16 @@ internal sealed class Archipelago(FieldScenario s)
             for (int i = 0; i < count; i++)
             {
                 float center = i * Spacing;
-                axis.Add(center - 3);
+                float radius = fine ? 3.6f : 4.45f;
+                axis.Add(center - radius);
                 axis.Add(center);
-                axis.Add(center + 3);
+                axis.Add(center + radius);
                 if (fine && i + 1 < count) axis.Add(center + 8);
             }
             axis.Add(end + 8);
             for (float d = 8; d < 5500;)
             {
-                d += d < 88 ? 8 : d < 344 ? 20 : d < 1480 ? 53 : d < 2800 ? 105 : 260;
+                d += d < 88 ? 8 : d < 344 ? 20 : d < 1480 ? 43 : d < 2800 ? 92 : 225;
                 axis.Add(-d);
                 axis.Add(end + d);
             }
@@ -172,17 +199,43 @@ internal sealed class Archipelago(FieldScenario s)
 
         private static float Interpolate(FieldMap map, float x, float z, FastNoiseLite shelf)
         {
-            int i = Math.Min((int)(x / Spacing), map.Width - 2);
-            int j = Math.Min((int)(z / Spacing), map.Depth - 2);
-            int k = j * map.Width + i, l = k + map.Width;
-            // Leave a level footprint for the vehicle at every stop, including steep coastlines.
-            float u = Mathf.SmoothStep(3, Spacing - 3, x - i * Spacing);
-            float v = Mathf.SmoothStep(3, Spacing - 3, z - j * Spacing);
-            // Meander the contour between stops without altering any cell centre or overshooting.
-            if (u is > 0 and < 1) u += u * (1 - u) * shelf.GetNoise2D(x * 2, z * 2);
-            if (v is > 0 and < 1) v += v * (1 - v) * shelf.GetNoise2D(x * 2 + 318, z * 2);
-            var h = map.Heights;
-            return Vertical * Mathf.Lerp(Mathf.Lerp(h[k], h[k + 1], u), Mathf.Lerp(h[l], h[l + 1], u), v);
+            int i = Mathf.RoundToInt(x / Spacing), j = Mathf.RoundToInt(z / Spacing);
+            var offset = new Vector2(x - i * Spacing, z - j * Spacing);
+            float centre = Vertical * map.Heights[j * map.Width + i];
+            if (offset == Vector2.Zero) return centre;
+
+            // Blend a circular neighbourhood instead of stretching a flat patch along each
+            // grid axis. The compact kernel reaches zero before a fourth row can contribute.
+            float wx = offset.X + 3.7f * shelf.GetNoise2D(x * 1.72f, z * 1.72f);
+            float wz = offset.Y + 3.7f * shelf.GetNoise2D(x * 1.72f + 318, z * 1.72f);
+            float total = 0, elevation = 0;
+            for (int dz = -1; dz <= 1; dz++)
+            for (int dx = -1; dx <= 1; dx++)
+            {
+                if (!FieldDomain.InBounds(map, i + dx, j + dz)) continue;
+                float u = wx - dx * Spacing, v = wz - dz * Spacing;
+                float falloff = 1 - (u * u + v * v) / 400;
+                if (falloff <= 0) continue;
+                float weight = falloff * falloff * falloff;
+                total += weight;
+                elevation += weight * map.Heights[(j + dz) * map.Width + i + dx];
+            }
+            float bed = Vertical * elevation / total + .74f * shelf.GetNoise2D(x * 3.5f, z * 3.5f);
+            float distance = offset.Length();
+            // Keep the contact area beneath each vehicle, particularly near a sheer bank.
+            float blend = Mathf.SmoothStep(2.3f, 8, distance);
+            float rise = .2f + 11 * Mathf.SmoothStep(3.5f, 8, distance) + 172 * Mathf.SmoothStep(6, 8, distance);
+            float y = centre + Mathf.Clamp((bed - centre) * blend, -rise, rise);
+            // Keep links between two adjacent stops on the same side of the waterline.
+            if (offset.X == 0 || offset.Y == 0)
+            {
+                int next = (j + Math.Sign(offset.Y)) * map.Width + i + Math.Sign(offset.X);
+                float other = map.Heights[next] * Vertical;
+                float sea = map.SeaLevel * Vertical;
+                if (Math.Min(centre, other) > sea) y = Math.Max(y, sea + .34f);
+                if (Math.Max(centre, other) < sea) y = Math.Min(y, sea - Vertical);
+            }
+            return y;
         }
 
         private static int Segment(float[] axis, float x)
@@ -192,13 +245,19 @@ internal sealed class Archipelago(FieldScenario s)
         }
 
         // Match the diagonal used by the mesh, including the non-uniform horizon grid.
-        public float Height(float x, float z)
+        public float Height(float x, float z) => Height(x, z, out _);
+
+        public float Height(float x, float z, out Vector2 slope)
         {
             int i = Segment(xs, x), j = Segment(zs, z);
-            float u = Mathf.Clamp((x - xs[i]) / (xs[i + 1] - xs[i]), 0, 1);
-            float v = Mathf.Clamp((z - zs[j]) / (zs[j + 1] - zs[j]), 0, 1);
-            return (1 - Math.Max(u, v)) * heights[i, j] + Math.Min(u, v) * heights[i + 1, j + 1]
-                + (u > v ? (u - v) * heights[i + 1, j] : (v - u) * heights[i, j + 1]);
+            float dx = xs[i + 1] - xs[i], dz = zs[j + 1] - zs[j];
+            float u = Mathf.Clamp((x - xs[i]) / dx, 0, 1);
+            float v = Mathf.Clamp((z - zs[j]) / dz, 0, 1);
+            float start = heights[i, j], end = heights[i + 1, j + 1];
+            float middle = u > v ? heights[i + 1, j] : heights[i, j + 1];
+            slope = u > v ? new((middle - start) / dx, (end - middle) / dz)
+                : new((end - middle) / dx, (middle - start) / dz);
+            return start * (1 - Math.Max(u, v)) + middle * Math.Abs(u - v) + end * Math.Min(u, v);
         }
 
         public void Build(Node3D parent, Material islands, Material ocean, float sea)

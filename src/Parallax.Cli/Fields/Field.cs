@@ -1,4 +1,6 @@
 using System.Globalization;
+using Parallax.Adapters.Planning;
+using Parallax.App.Planning;
 using Parallax.Adapters;
 using Parallax.Adapters.Fields;
 using Parallax.App;
@@ -14,19 +16,24 @@ internal static partial class Program
         "field generate [generation options] --out <new.json>",
         "field validate <scenario.json>",
         "field mods validate [--root <mods>] [--profile <profile>] [--lock <new file>]",
-        "field run [generation options | --scenario <file> | --profile <profile> [--root <mods>]] [--trace <new file>] [--out <new folder>]",
+        "field place [generation options | --scenario <file> | --profile <profile>] --auto A,B --model NAME [--port 11434] [--timeout 60] --out <new.json>",
+        "field run [generation options | --scenario <file> | --profile <profile> [--root <mods>]] [--auto A,B|none --model NAME --port N --timeout S] [--trace <new file>] [--out <new folder>]",
         "field replay <recording> --verify [--trace <new file>]",
         "generation options: --preset ground|sea|integrated --width 12..128 --depth 12..128 --land 0..100 --relief 2..24 --seed N --match-seed N --count 1..256"
     ];
     private static readonly string[] GenerationOptions =
         ["--preset", "--width", "--depth", "--land", "--relief", "--seed", "--match-seed", "--count"];
 
+    private static readonly string[] FieldOptions =
+        [.. GenerationOptions, "--scenario", "--root", "--profile", "--auto", "--model", "--port", "--timeout", "--out"];
+
     private static object Field(string[] args) => args switch
     {
         ["generate", .. var options] => GenerateField(Parse(options, [.. GenerationOptions, "--out"])),
         ["validate", var file] => FieldInfo(ReadInput(() => FieldLibrary.Read(file))),
         ["mods", "validate", .. var options] => FieldMods(Parse(options, "--root", "--profile", "--lock")),
-        ["run", .. var options] => RunField(Parse(options, [.. GenerationOptions, "--scenario", "--root", "--profile", "--trace", "--out"])),
+        ["place", .. var options] => SavePlacement(Parse(options, FieldOptions)),
+        ["run", .. var options] => RunField(Parse(options, [.. FieldOptions, "--trace"])),
         ["replay", var folder, "--verify", .. var options] => ReplayField(folder, Parse(options, "--trace")),
         _ => throw new ValidationError("USAGE", "Run with --help to list field commands.")
     };
@@ -89,11 +96,47 @@ internal static partial class Program
         return content.Lock;
     }
 
+    private static LocalSettings ModelOptions(Dictionary<string, string> opts) =>
+        new(opts.GetValueOrDefault("--model") ?? "", Number(opts, "--port", 11434), Number(opts, "--timeout", 60));
+
+    private static FieldContent PlaceField(Dictionary<string, string> opts, out int placementCalls)
+    {
+        placementCalls = 0;
+        var content = ReadField(opts);
+        if (opts.TryGetValue("--auto", out var teams))
+        {
+            var ids = teams == "none" ? [] : teams.Split(',');
+            if (ids.Length != ids.Distinct(StringComparer.Ordinal).Count() || ids.Any(id => !content.Draft.Teams.Any(t => t.Id == id)))
+                throw new ValidationError("TEAM", "Specify distinct team IDs separated by commas or none.");
+            content = content.Edit(content.Draft with
+            {
+                Teams = [.. content.Draft.Teams.Select(t => t with { Placement = ids.Contains(t.Id) ? "localLlm" : "manual" })]
+            });
+        }
+        if (PlacementRules.Requests(content.Draft).IsEmpty) return content;
+        var settings = ModelOptions(opts);
+        using var chat = new OllamaChat(settings);
+        var prepared = new PlacementCoordinator().ProposeAsync(content, chat, settings.Timeout).GetAwaiter().GetResult();
+        placementCalls = chat.Calls;
+        return prepared;
+    }
+
+    private static object SavePlacement(Dictionary<string, string> opts)
+    {
+        if (!opts.TryGetValue("--out", out var file)) throw new ValidationError("USAGE", "Specify --out.");
+        OutputFiles.RequireUnused(file);
+        var content = PlaceField(opts, out int calls);
+        // The saved layout is ready for offline play without asking the model again.
+        var s = content.Draft with { Teams = [.. content.Draft.Teams.Select(t => t with { Placement = "manual" })] };
+        FieldLibrary.WriteNew(file, s);
+        return new { prepared = true, calls, scenario = FieldInfo(s) };
+    }
+
     private static object RunField(Dictionary<string, string> opts)
     {
-        var content = ReadField(opts);
-        if (content.Draft.Teams.Any(t => t.Placement != "manual"))
-            throw new ValidationError("PLACEMENT", "Local placement requires an explicit local configuration.");
+        if (opts.TryGetValue("--out", out var folder)) OutputFiles.RequireUnused(folder);
+        if (opts.TryGetValue("--trace", out var tracePath)) OutputFiles.RequireUnused(tracePath);
+        var content = PlaceField(opts, out int placementCalls);
         var session = new FieldSession(content);
         string output = opts.GetValueOrDefault("--out") ?? Path.Combine(Product.UserDirectory, "fields", session.Id.ToString("N"));
         OutputFiles.RequireUnused(output);
@@ -103,7 +146,7 @@ internal static partial class Program
         if (trace != null) session.Committed += f => Capture(trace, f.State);
         session.Finish();
         store.Commit();
-        return new { build = Product.Build, matchId = session.Id, session.Scenario.ScenarioId, session.Result, session.State.Teams, recording = output };
+        return new { build = Product.Build, matchId = session.Id, session.Scenario.ScenarioId, session.Result, session.State.Teams, placementCalls, recording = output };
     }
 
     private static FileStream? TraceFile(Dictionary<string, string> opts)

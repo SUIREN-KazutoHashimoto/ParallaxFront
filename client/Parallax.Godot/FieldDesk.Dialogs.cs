@@ -12,6 +12,7 @@ internal partial class FieldDesk
     {
         if (dialog != null) CloseDialog();
         GetViewport().GuiReleaseFocus();
+        toast.Visible = false;
         board.EndLook();
         board.BlockInput = true;
         dialog = Add(this, new Control { MouseFilter = MouseFilterEnum.Stop }, 0, 0, 1440, 900);
@@ -25,6 +26,7 @@ internal partial class FieldDesk
 
     private void CloseDialog()
     {
+        StopPlanning();
         board.BlockInput = false;
         if (dialog == null) return;
         dialog.Visible = false;

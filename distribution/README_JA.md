@@ -9,7 +9,21 @@ ZIP を書き込み可能な場所に展開します。実行ファイルと同�
 | Windows x64 | `ParallaxFront.exe` を起動します。署名のない試作版です。 |
 | Linux x64 | 展開したフォルダで `./ParallaxFront.x86_64` を実行します。展開ソフトが実行属性を落とした場合は `chmod +x ParallaxFront.x86_64 cli/Parallax.Cli` を実行します。 |
 
-## 最初の試合
+## 広域マップを観戦する
+
+1. 起動後、勝利条件の右側にある「広域マップ」を開きます。「地上」「海上」「統合」のプリセットがあります。「海上」でも航空機を観戦できます。地形シードは地形、試合シードは課題や環境の生成に使用します。数値を変えたら「入力値で生成」を選びます。
+2. 「初期配置」で駒を選び、地図上をクリックして動かせます。地上・海上・水中・空中で利用できる場所が異なります。駒を固定すると自動配置の対象から外れます。
+3. 「試合を開始」で公開された課題の調査が始まります。緑が通常、金色がボーナスです。同着は標準では各陣営に得点が入ります。目標点に達するか時間切れで終了し、最高点が同じ場合は引き分けです。
+4. Page Up / Page Down で駒を選び、R で近くに移動します。F で追従します。WASD や Q / E で追従を離れ、海面の下から高空まで観戦できます。H で表示を隠せます。「ラベル」で駒と課題の目印だけを切り替えられます。
+5. 試合の記録はユーザー領域の `fields` に保存されます。「広域マップ」の「記録を開く」から照合と再生ができます。直線コースの記録は別に管理します。
+
+### 任意のローカル自動配置
+
+手動であれば追加の準備は不要です。自動配置を利用する場合は、別途 [Ollama](https://ollama.com/) とローカルのモデルを用意し、サービスを起動してください。「広域マップ」から「試合設定」の「初期配置」を選び、依頼先の陣営だけを「ローカル LLM」に切り替えます。インストールしたモデル名とポートを指定します。初期ポートは11434、呼び出し期限は陣営ごとに60秒です。
+
+アプリからの送信先は `http://127.0.0.1:<ポート>/api/chat` です。駒と配置可能なスロットのIDを送ります。回答が不正な場合は、手動編集を維持したまま再試行、手動修正、中止を選べます。自動配置だけの場合は試合中も再生中もモデルを必要としません。Ollama とモデルは配布物に含まれません。
+
+## 直線コースの最初の試合
 
 「標準」のまま「試合を開始」を選んでください。A1 は地上の調査車、B1 は垂直離着陸式の観測機です。中立マーカーの位置に最初に到達すると 1 点が入り、試合が終わります。表示上の山や草、道路の凹凸は採点に影響しません。
 
@@ -41,6 +55,7 @@ HDG はカメラの方角、AGL は表示地形からの高さです。カメラ
 標準のユーザー領域は Windows では `%LOCALAPPDATA%\ParallaxFront`、Linux では `${XDG_DATA_HOME:-~/.local/share}/ParallaxFront` です。画面右上の「MOD 管理」と「記録を開く」から各フォルダを表示できます。
 
 - `mods/<id>/manifest.json` と `profiles/<名前>.json` を配置し、「再検証」してから適用してください。進行中の変更は次回に予約されます。
+- 広域マップ向けの [データ仕様と作成例](sdk/04_SURVEY_SDK_JA.md) には生成レシピと固定格子を収録しています。標準パックは `pf.survey` です。
 - [MOD 仕様書と作成例](sdk/03_MOD_SDK_v1.md) を参照してください。サンプルは `sdk/mods/example.latebell` と `sdk/profiles/late-bell.json` にあります。標準パック `pf.base` は本体に含まれます。
 - `matches/<試合ID>` に試合ごとの記録を保存します。使用した MOD もコピーされるため、元の MOD を外しても互換環境で再生できます。破損した記録や非互換の記録は再生を中止します。記録の公開や自動共有は行いません。
 
@@ -49,6 +64,9 @@ HDG はカメラの方角、AGL は表示地形からの高さです。カメラ
 配布フォルダから次の順で実行できます。Windows の PowerShell では実行ファイル名を `.\cli\Parallax.Cli.exe` に変更してください。既存の記録には上書きできません。再実行する場合は別の出力先を指定してください。
 
 ```sh
+./cli/Parallax.Cli field generate --preset integrated --seed 42 --out islands.json
+./cli/Parallax.Cli field run --scenario islands.json --out survey
+./cli/Parallax.Cli field replay survey --verify
 ./cli/Parallax.Cli mods validate --root sdk/mods --profile sdk/profiles/late-bell.json
 ./cli/Parallax.Cli run --root sdk/mods --profile sdk/profiles/late-bell.json --out my-match
 ./cli/Parallax.Cli replay my-match --verify

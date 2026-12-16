@@ -29,3 +29,31 @@ python3 tools/accept-fields.py --out artifacts/fields-current
 python3 -B sdk/check_survey.py --cli src/Parallax.Cli/bin/Release/net10.0/Parallax.Cli
 tools/check-fields.sh artifacts/desktop-current
 ```
+
+## 06　ローカルモデルによる初期配置
+
+指定するのはモデル名、ループバックのポート、呼び出しごとの期限です。初期設定は手動で、接続先の探索を行いません。自動配置を指定した陣営を ID 順で処理します。固定した駒と手動陣営の占有位置を候補から除外します。全陣営と最終配置の整合性を確認してから1回だけ反映します。編集、再試行、中断により以前の結果は無効になります。
+
+- Release の自動試験156件が合格しました。うち41件は応答見本11件、厳密な JSON、意味検査の優先順、全体の取り消し、切断と期限の境界などを検証します。差し替え時計で59.999秒は成功、60秒と60.001秒は期限切れになりました。
+- 模擬HTTPのCLI試験はDLLとLinux実行ファイルで各18件が合格しました。1 MiB ちょうどと超過、転送拒否、重複キー、割り込み、手動専用、確定後の呼び出し0件を含みます。直接実行、保存した配置からの実行、再生で218状態が一致しました。
+- Godot の画面試験は41件が合格しました。模擬モデルを使い、2陣営目の不正な返信でも初期配置が保持され、手動に戻れることを確認しました。実モデルの試験はCLIで実施しました。
+- 実接続には [Ollama 0.40.22](https://github.com/ollama/ollama/releases/tag/v0.40.22) と [SmolLM2 360M Q4_K_M](https://hub.docker.com/r/ai/smollm2) のローカル環境を使いました。初回は応答制約の `items: false` をサービスが受理せず、3試行が失敗しました。配列長と位置ごとの候補を指定し、受信後もアプリで検証する構成に変更しました。下表は修正後の結果です。所要時間は試合の記録と検証を含む CLI 実行全体です。
+
+| モデル | 呼び出し | 結果 | 所要時間 |
+|---|---:|---|---:|
+| smollm2-local:360m | 2 | 成功 | 7.87 秒 |
+| smollm2-local:360m | 1 | 成功 | 1.19 秒 |
+| smollm2-local:360m | 1 | 成功 | 3.25 秒 |
+| smollm2-local:360m | 1 | 成功 | 3.85 秒 |
+
+サービスを停止してから4試合とも保存記録を再生し、一致しました。小規模な実接続の確認です。モデルごとの回答品質や大規模な配置の成功率は評価していません。アプリは外部サービスへの転送やモデルの取得を行いません。利用者がローカルサービスを構成します。
+
+```sh
+python3 -B tools/accept-planning.py --out artifacts/planning-current
+# インストール済みのローカルモデル名を環境変数 MODEL で指定して実施します。
+dotnet src/Parallax.Cli/bin/Release/net10.0/Parallax.Cli.dll field place --preset integrated --auto A,B --model "$MODEL" --out placed.json
+dotnet src/Parallax.Cli/bin/Release/net10.0/Parallax.Cli.dll field run --scenario placed.json --out my-match
+dotnet src/Parallax.Cli/bin/Release/net10.0/Parallax.Cli.dll field replay my-match --verify
+```
+
+記録は `artifacts/06/` の `tests.log`、`http-managed/report.json`、`http-apphost/report.json`、`real2/*.json`、`offline-replays.ndjson`、`isles2/fields.json`、`isles2/*.png` です。描画では集落・桟橋・畑を追加し、海岸線・遠景・霧を調整しました。

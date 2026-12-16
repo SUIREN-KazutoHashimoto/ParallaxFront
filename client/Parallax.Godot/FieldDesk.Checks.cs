@@ -4,6 +4,7 @@ using Parallax.Adapters;
 using Parallax.Adapters.Fields;
 using Parallax.App;
 using Parallax.App.Fields;
+using Parallax.App.Planning;
 using Parallax.Core;
 using Parallax.Core.Fields;
 
@@ -11,6 +12,20 @@ namespace Parallax.Client;
 
 internal partial class FieldDesk
 {
+    private sealed class TestModel : IPlacementModel
+    {
+        public int Calls { get; private set; }
+        public bool Reject { get; set; } = true;
+        public Task<ModelReply<PlacementReply>> PlaceAsync(RequestKey key, PlacementInput input, CancellationToken token)
+        {
+            Calls++;
+            var taken = new HashSet<string>();
+            PlacementReply response = Reject && key.TeamId == "B" ? new([new("X", "S")]) :
+                new([.. input.Units.Select(u => new Assignment(u.UnitId, u.AllowedSlots.Reverse().First(taken.Add)))]);
+            return Task.FromResult(new ModelReply<PlacementReply>(key, response));
+        }
+    }
+
     internal async void Check(string output)
     {
         var checks = new List<string>();
@@ -116,6 +131,43 @@ internal partial class FieldDesk
             Arrived();
             Require(saved != null && game.IsReplay == false, "Repeat verified recording");
             CloseDialog();
+            Prepare(content);
+            Press(pages[1]);
+            Press(fixedUnit);
+            Press(pages[2]);
+            Press(placementSettings);
+            Press(controllers[0]);
+            Press(controllers[1]);
+            modelName.Text = "example:local";
+            await Shot("local-settings");
+            Press(acceptSettings);
+            var before = JsonData.Text(Draft);
+            var fixedPiece = Draft.Roster[0];
+            var simulation = new TestModel();
+            simulatedModel = simulation;
+            Press(start);
+            ReadPlacement();
+            Require(simulation.Calls == 2 && dialog != null && game.Status == Progress.Ready &&
+                JsonData.Text(Draft) == before, "Invalid second team never starts or mutates the first");
+            await Shot("placement-error");
+            Press(manualPlacement);
+            Require(Draft.Teams.All(t => t.Placement == "manual") && Draft.Roster[0] == fixedPiece && page == 1, "Return to manual with edits");
+            Press(pages[2]);
+            Press(placementSettings);
+            Press(controllers[0]);
+            Press(controllers[1]);
+            Press(acceptSettings);
+            simulation.Reject = false;
+            Press(start);
+            ReadPlacement();
+            Require(simulation.Calls == 4 && game.Status == Progress.Running && Draft.Roster[0] == fixedPiece,
+                "Valid placement commits both teams with fixed piece preserved");
+            game.Finish();
+            Arrived();
+            CloseDialog();
+            Require(simulation.Calls == 4 && saved != null && FieldRecording.Verify(saved).Result == game.Result,
+                "Automatic completion and replay with no further inference");
+            simulatedModel = null;
             OutputFiles.WriteNew(Path.Combine(output, "fields.json"), JsonData.Write(new
             {
                 build = Product.Build, passed = true, checks, game.Result, game.State.Teams

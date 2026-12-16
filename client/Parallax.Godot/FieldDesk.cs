@@ -239,6 +239,7 @@ internal partial class FieldDesk : Control
     public override void _Process(double delta)
     {
         if (toast.Visible && (messageTime -= delta) < 0) toast.Visible = false;
+        ReadPlacement();
         if (manualClock || game?.Status != Progress.Running) return;
         long previous = game.Tick;
         long now = Stopwatch.GetTimestamp();

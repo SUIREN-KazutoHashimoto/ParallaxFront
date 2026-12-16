@@ -1,6 +1,6 @@
 # 海と陸の調査シナリオを作る
 
-**MOD API 1 ・ P1 タスク05 ・ シナリオ形式2**
+**MOD API 1 ・ P1 ・ シナリオ形式2**
 地形をシードから毎回生成する場合は「レシピ」、地形や配置を一セルずつ指定する場合は「固定格子」を選びます。どちらもマニフェストでは `kind` を `scenario`、シナリオ内では `schemaVersion` を `2`、`ruleset` を `survey-v1` にします。
 
 ## 最初の動作確認
@@ -59,7 +59,7 @@
 - `teams` は2〜8陣営です。名前は1〜48文字、色は `#RRGGBB` で指定します。各陣営に1駒以上を置き、全体の `roster` は1024駒までです。`team` には陣営ID、`type` には埋め込んだ種類のIDを指定します。各一覧のIDは英字から始まる48文字以内の英数字・ハイフン・アンダースコアで、一覧内で一意にします。
 - 各駒には `position`、配置を固定する `fixed`、通知の遅延 `delayTicks`（0〜36000）を指定します。始動時刻 `readyTick` は省略時0、指定時は0〜終了予定tickです。`slots` は配置候補の配列で、空配列から4096件までです。駒同士、候補同士の初期座標は重複できません。駒と候補には同じ座標を使えます。
 - `tasks` は1〜128件、駒数×課題数は32768以下です。`kind` は `collect` または `bonus`、`layer` は表の4種類または `any` です。`x` と `z` で到達先を指定し、公開時刻 `opensAt` は0〜終了予定tickにします。カタログの対象層の少なくとも1種類が入れるセルを選びます。
-- `environment.hour` は0〜23、`weather` は `clear`、`haze`、`rain` です。タスク05で動かす場合は `placement` を `manual`、`phase` を `keep`、`phaseTimesSeconds` を空配列にします。`localLlm` は配置の形式検査を通りますが、タスク05の `field run` は `PLACEMENT` で停止します。作戦フェーズの時刻指定は後続段階で扱います。
+- `environment.hour` は0〜23、`weather` は `clear`、`haze`、`rain` です。`placement` は `manual` または `localLlm` です。自動配置の場合、依頼する陣営と各層について空きスロットを用意し、実行時に `--model` でローカルモデル名を指定します。接続先やモデル名はMODには記載できません。P1は `phase` を `keep`、`phaseTimesSeconds` を空配列にします。
 
 ## 進行と得点
 

@@ -24,14 +24,9 @@ internal static partial class Forest
         var beech = new PlantMesh().Build(Kind.Beech, true, leaf);
         var distantBeech = new PlantMesh().Build(Kind.Beech, false, leaf);
         var shrub = new PlantMesh().Build(Kind.Shrub, true, leaf);
-        var stone = new SphereMesh
-        {
-            Radius = 1, Height = 2, RadialSegments = 7, Rings = 3,
-            Material = new StandardMaterial3D
-                { VertexColorUseAsAlbedo = true, Roughness = .96f, MetallicSpecular = .09f }
-        };
+        var stone = FieldRock(world, scenario.Environment.Weather == "rain");
         var grass = FieldGrass();
-        int clumps = Math.Clamp(59000 / map.Land.Length, 3, 20);
+        int clumps = Math.Clamp(66000 / map.Land.Count(cell => cell), 4, 58);
         const int span = 8;
         const float step = Archipelago.Spacing;
 
@@ -46,9 +41,15 @@ internal static partial class Forest
             if (distant != null) Batch(root, distant, group, box, range, 0);
         }
 
-        Plant Instance(Vector3 foot, Vector3 scale, Color color)
+        Plant Instance(Vector3 foot, Vector3 scale, Color color, Vector2 slope = default)
         {
             var basis = new Basis(Vector3.Up, Pick(0, Mathf.Tau)).ScaledLocal(scale);
+            if (slope != Vector2.Zero)
+            {
+                // Shear the roots onto the actual triangle while keeping stalks upright.
+                var bedding = new Basis(new Vector3(1, slope.X, 0), Vector3.Up, new Vector3(0, slope.Y, 1));
+                basis = bedding * basis;
+            }
             return new(new(basis, foot), color);
         }
 
@@ -73,6 +74,7 @@ internal static partial class Forest
                     float tx = x + Pick(3.8f, 7.8f) * (rng.Next(2) == 0 ? -1 : 1);
                     float tz = z + Pick(3.8f, 7.8f) * (rng.Next(2) == 0 ? -1 : 1);
                     float ty = world.Height(tx, tz);
+                    if (CoastSettlements.Cleared(world, tx, tz)) continue;
                     if (ty < world.Sea + 1.22f) continue;
                     float size = Pick(.35f, lane ? .61f : .84f);
                     var tint = new Color(Pick(.76f, 1), Pick(.83f, 1), Pick(.70f, .98f));
@@ -83,19 +85,21 @@ internal static partial class Forest
                 // Each outcrop has a larger core and a scatter of smaller stones or scrub.
                 float cx = x + Pick(-6, 6), cz = z + Pick(-6, 6);
                 float dryHeight = world.Height(cx, cz) - world.Sea;
-                bool stony = dryHeight < 1.75f || rng.NextSingle() < .24f;
-                int count = rng.Next(1, stony ? 6 : 4);
+                bool stony = dryHeight < 2.25f || rng.NextSingle() < .31f;
+                int count = rng.Next(2, stony ? 9 : 5);
                 for (int n = 0; n < count; n++)
                 {
                     float tx = cx + Pick(-1.9f, 1.9f), tz = cz + Pick(-1.9f, 1.9f);
-                    if (lane && (Math.Abs(tx - x) < 2.1f || Math.Abs(tz - z) < 2.1f)) continue;
-                    float y = world.Height(tx, tz);
-                    if (stony && y > world.Sea - .45f)
+                    if (lane && (Math.Abs(tx - x) < 1.85f || Math.Abs(tz - z) < 1.85f)) continue;
+                    float y = world.Height(tx, tz, out var slope);
+                    if (CoastSettlements.Cleared(world, tx, tz)) continue;
+                    if ((stony || slope.LengthSquared() > .24f) && y > world.Sea - .58f)
                     {
-                        float scale = n == 0 ? Pick(.47f, 1.52f) : Pick(.14f, .61f);
-                        var color = new Color("625d55").Lerp(new("b6ab91"), rng.NextSingle());
-                        stones.Add(Instance(new(tx, y - .07f, tz),
-                            new Vector3(1.12f, Pick(.42f, .86f), Pick(.57f, .96f)) * scale, color));
+                        float scale = n == 0 ? Pick(.68f, 1.66f) : Pick(.16f, .67f);
+                        var color = new Color("706d61").Lerp(new("afaa95"), rng.NextSingle());
+                        stones.Add(Instance(new(tx, y - .05f, tz),
+                            new Vector3(1.27f, Pick(.49f, .90f), Pick(.55f, .99f)) * scale, color,
+                            slope.LimitLength(.45f) * .59f));
                     }
                     else if (y > world.Sea + .95f && rng.NextSingle() < .48f + forest * .48f)
                     {
@@ -107,21 +111,87 @@ internal static partial class Forest
                 for (int n = 0; n < clumps; n++)
                 {
                     float tx = x + Pick(-7.9f, 7.9f), tz = z + Pick(-7.9f, 7.9f);
-                    float y = world.Height(tx, tz);
-                    if (y < world.Sea + 1.14f || lane && Math.Abs(tx - x) < 1.9f && Math.Abs(tz - z) < 1.9f)
+                    float y = world.Height(tx, tz, out var slope);
+                    if (CoastSettlements.Cleared(world, tx, tz)) continue;
+                    if (y < world.Sea + .92f || slope.LengthSquared() > .66f ||
+                        lane && Math.Abs(tx - x) < 1.55f && Math.Abs(tz - z) < 1.55f)
                         continue;
-                    float dry = .43f + grove.GetNoise2D(tx * 3, tz * 3);
-                    if (dry > .84f) continue;
-                    var tint = new Color("657b3f").Lerp(new("c3aa66"), Mathf.Clamp(dry, 0, 1));
-                    blades.Add(Instance(new(tx, y - .063f, tz), new(1, Pick(.53f, 1.37f), 1), tint));
+                    float dry = .45f + grove.GetNoise2D(tx * 2.2f, tz * 2.2f);
+                    if (dry > .91f) continue;
+                    var tint = new Color("758746").Lerp(new("d6b777"), Mathf.Clamp(dry, 0, 1));
+                    float spread = Pick(.76f, 1.31f);
+                    blades.Add(Instance(new(tx, y - .041f, tz), new(spread, Pick(.56f, 1.23f), spread), tint, slope));
                 }
             }
             Draw(pines, pine, 170, distantPine);
             Draw(beeches, beech, 170, distantBeech);
             Draw(shrubs, shrub, 219);
-            Draw(stones, stone, 285);
-            Draw(blades, grass, 123);
+            Draw(stones, stone, 219);
+            if (blades.Count == 0) continue;
+            var tufts = new MultiMesh
+            {
+                TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
+                UseColors = true, Mesh = grass, InstanceCount = blades.Count
+            };
+            for (int k = 0; k < blades.Count; k++)
+            {
+                tufts.SetInstanceTransform(k, blades[k].Transform);
+                tufts.SetInstanceColor(k, blades[k].Tint);
+            }
+            root.AddChild(new MultiMeshInstance3D
+            {
+                Multimesh = tufts, VisibilityRangeEnd = 109, VisibilityRangeEndMargin = 4,
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
+            });
         }
+    }
+
+    private static ArrayMesh FieldRock(Archipelago world, bool rain)
+    {
+        // A low, weathered outcrop with an asymmetric crown and broken, slanting faces.
+        var random = new Random(552);
+        const int sides = 7;
+        Vector3[] roots = new Vector3[sides], ledges = new Vector3[sides], cap = new Vector3[sides];
+        for (int i = 0; i < sides; i++)
+        {
+            float angle = Mathf.Tau * i / sides + random.NextSingle() * .21f;
+            var radial = new Vector3(Mathf.Cos(angle), 0, Mathf.Sin(angle)) * (.76f + random.NextSingle() * .39f);
+            roots[i] = radial * .8f - Vector3.Up * .75f;
+            ledges[i] = radial + Vector3.Up * (.10f + random.NextSingle() * .34f);
+            cap[i] = radial * (.39f + random.NextSingle() * .32f)
+                + new Vector3(.15f, .72f + radial.X * .21f + random.NextSingle() * .22f, .08f);
+        }
+        List<Vector3> points = [], normals = [];
+        List<Color> colors = [];
+        List<int> indices = [];
+        void Face(Vector3 a, Vector3 b, Vector3 c)
+        {
+            var normal = (c - a).Cross(b - a).Normalized();
+            foreach (var p in new[] { a, b, c })
+            {
+                indices.Add(points.Count);
+                points.Add(p);
+                normals.Add(normal.Lerp(p.Normalized(), .28f).Normalized());
+                colors.Add(Colors.White.Darkened(.26f * (1 - Mathf.Clamp(p.Y, 0, 1))));
+            }
+        }
+        for (int i = 0; i < sides; i++)
+        {
+            int j = (i + 1) % sides;
+            Face(roots[i], roots[j], ledges[i]);
+            Face(ledges[i], roots[j], ledges[j]);
+            Face(ledges[i], ledges[j], cap[i]);
+            Face(cap[i], ledges[j], cap[j]);
+            Face(cap[i], cap[j], new(.12f, .89f, .15f));
+        }
+        var mesh = MeshFactory.Make([..points], [..normals], [..indices], [..colors]);
+        var material = new ShaderMaterial { Shader = GD.Load<Shader>("res://ArchipelagoGround.gdshader") };
+        material.SetShaderParameter("grain", world.Grain);
+        material.SetShaderParameter("sea_level", world.Sea);
+        material.SetShaderParameter("rain", rain ? 1f : 0f);
+        material.SetShaderParameter("outcrop", true);
+        mesh.SurfaceSetMaterial(0, material);
+        return mesh;
     }
 
     private static Mesh FieldGrass()
@@ -130,17 +200,19 @@ internal static partial class Forest
         List<Vector3> points = [], normals = [];
         List<Color> colors = [];
         List<int> indices = [];
-        for (int i = 0; i < 46; i++)
+        var cluster = Vector3.Zero;
+        for (int i = 0; i < 35; i++)
         {
             float angle = random.NextSingle() * Mathf.Tau;
             var dir = new Vector3(Mathf.Cos(angle), 0, Mathf.Sin(angle));
-            var foot = dir * random.NextSingle() * .66f;
-            var width = dir.Cross(Vector3.Up) * (.012f + random.NextSingle() * .023f);
-            var tip = foot + dir * .21f + Vector3.Up * (.18f + random.NextSingle() * .35f);
+            if (i % 5 == 0) cluster = dir * random.NextSingle() * .92f;
+            var foot = cluster + dir * random.NextSingle() * .25f;
+            var width = dir.Cross(Vector3.Up) * (.013f + random.NextSingle() * .022f);
+            var tip = foot + dir * .16f + Vector3.Up * (.19f + random.NextSingle() * .31f);
             int index = points.Count;
             points.AddRange([foot - width, foot + width, tip]);
             normals.AddRange([Vector3.Up, Vector3.Up, Vector3.Up]);
-            colors.AddRange([new("59573b"), new("585943"), i % 7 == 0 ? new("ffdf95") : Colors.White]);
+            colors.AddRange([new("787443"), new("75734a"), i % 7 == 0 ? new("ffdf95") : Colors.White]);
             indices.AddRange([index, index + 1, index + 2]);
         }
         var mesh = MeshFactory.Make([..points], [..normals], [..indices], [..colors]);

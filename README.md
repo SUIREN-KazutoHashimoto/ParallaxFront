@@ -4,13 +4,16 @@
 
 - [配布版の起動と操作](distribution/README_JA.md)
 - [開発仕様と試験データ](handoff/00_START_HERE.md)
+- [広域マップとローカル配置の試験](docs/P1-validation.md)
 - [P0 の受入結果と再現方法](docs/P0-validation.md)
 - [変更履歴と採用した前提](CHANGELOG.md)
 - [MOD API 1](handoff/03_MOD_SDK_v1.md)
 
 ## 最初に試すこと
 
-標準で開始し、結果画面で「リプレイ」を開いて 70 tick に移動してください。「全体」では目標が X 80、「個体」で B1 を選ぶと X 60 です。右矢印で 1 tick 進めると、B1 は更新を受け取って再び動き出します。Late Bell ではその連絡が 10 tick 遅れます。
+「広域マップ」で「統合」を選ぶと4層を観戦できます。Page Up / Page Down で対象を選び、R で接近、F で追従してください。海上マップでは海面下まで潜れます。
+
+直線コースの標準で開始し、結果画面で「リプレイ」を開いて 70 tick に移動してください。「全体」では目標が X 80、「個体」で B1 を選ぶと X 60 です。右矢印で 1 tick 進めると、B1 は更新を受け取って再び動き出します。Late Bell ではその連絡が 10 tick 遅れます。
 
 カメラは WASD で移動し、Q で下降、E で上昇します。右ドラッグまたは IJKL で見回せます。Shift は高速、Ctrl は低速です。R で道沿い、Home で俯瞰、F で追従、Tab で拡大、H で表示切替、F11 で全画面です。停止や 1 tick 送りは Space と右矢印を使います。
 
@@ -31,6 +34,7 @@ godot --path client/Parallax.Godot
 
 ```bash
 tools/check-ui.sh artifacts/first-ui
+tools/check-fields.sh artifacts/first-fields
 tools/flight-preview.sh artifacts/first-flight
 ```
 
@@ -41,8 +45,8 @@ tools/flight-preview.sh artifacts/first-flight
 [公式の .NET 用エクスポートテンプレート](https://godotengine.org/download/archive/4.8-stable/) をエディターと同じ版で用意します。Linux x64 から両プラットフォーム用の自己完結版を作成し、展開して確認できます。
 
 ```bash
-python3 tools/package.py --stage P0 --out artifacts/dist
-python3 tools/check-package.py --stage P0 --out artifacts/dist
+python3 tools/package.py --stage P1 --out artifacts/dist
+python3 tools/check-package.py --stage P1 --out artifacts/dist
 ```
 
 Windows 版では PE 形式、アーキテクチャ、依存物、同梱データ、ZIP の整合性を検査します。Linux 版ではシステムの .NET SDK に依存せずにゲームを起動し、配布 CLI で受入試験を実行します。Windows 上での画面確認はこのスクリプトに含まれません。

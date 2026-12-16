@@ -37,15 +37,15 @@ void fragment() {
 
     float depth = max(0., water_depth);
     float shelf = smoothstep(.2, 8.5, depth * (.75 + .5 * trough));
-    vec3 lagoon = mix(vec3(.14, .64, .60), vec3(.025, .27, .42), shelf);
+    vec3 lagoon = mix(vec3(.145, .66, .60), vec3(.025, .292, .43), shelf);
     vec3 body = lagoon * (.74 + .48 * trough + .15 * (surge - .5));
     vec3 skyline = mix(vec3(.46, .67, .81), vec3(.49, .57, .62), wind);
     body = mix(body, skyline, grazing * .71);
     // A broken, moving foam line follows the true intersection with the sand.
-    float breaker = depth + .48 * (surge - .5) + .18 * sin(1.7 * t + chop * 7.);
-    float lace = 1. - smoothstep(.09, .57, breaker + .35 * (detail.x - .5));
-    float fang = (1. - smoothstep(.012, .16, abs(breaker - .84))) * smoothstep(.36, .72, chop);
-    float foam = clamp((lace + .72 * fang) * (.26 + .91 * detail.y), 0., .92);
+    float breaker = depth + .79 * (surge - .5) + .21 * sin(1.7 * t + chop * 7.);
+    float lace = 1. - smoothstep(.065, .62, breaker + .62 * (detail.x - .5));
+    float outer = (1. - smoothstep(.018, .19, abs(breaker - .87))) * smoothstep(.32, .69, chop);
+    float foam = clamp((lace + .74 * outer) * (.17 + 1.15 * detail.y), 0., .92);
     if (below) {
         body = mix(vec3(.055, .28, .34), vec3(.36, .72, .78), angle);
         foam *= .28;
