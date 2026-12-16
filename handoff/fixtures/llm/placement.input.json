@@ -1,0 +1,19 @@
+{
+  "teamId": "A",
+  "units": [
+    {
+      "unitId": "A1",
+      "allowedSlots": [
+        "S1",
+        "S2"
+      ]
+    },
+    {
+      "unitId": "A2",
+      "allowedSlots": [
+        "S1",
+        "S2"
+      ]
+    }
+  ]
+}

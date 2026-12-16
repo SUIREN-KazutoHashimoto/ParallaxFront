@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "mod.palette",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "teamA",
+    "teamB",
+    "marker"
+  ],
+  "properties": {
+    "teamA": {
+      "type": "string",
+      "maxLength": 120,
+      "pattern": "^#[A-Fa-f0-9]{6}$"
+    },
+    "teamB": {
+      "type": "string",
+      "maxLength": 120,
+      "pattern": "^#[A-Fa-f0-9]{6}$"
+    },
+    "marker": {
+      "type": "string",
+      "maxLength": 120,
+      "pattern": "^#[A-Fa-f0-9]{6}$"
+    }
+  }
+}

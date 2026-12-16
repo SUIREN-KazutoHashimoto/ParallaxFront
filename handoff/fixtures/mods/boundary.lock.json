@@ -1,0 +1,12 @@
+{
+  "lockVersion": 1,
+  "packs": [
+    {
+      "id": "pf.base",
+      "version": "1.0.0",
+      "sha256": "98559894bc506ac446cb4bf88ff8edba80a4375a47d4cab6bd7a1d3805a3e69f"
+    }
+  ],
+  "scenario": "pf.base:boundary",
+  "palette": "pf.base:standard"
+}

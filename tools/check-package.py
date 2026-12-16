@@ -1,0 +1,235 @@
+"""Inspect trusted local desktop exports, then smoke-test the extracted Linux build without a system SDK."""
+
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import stat
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+from zipfile import BadZipFile, ZipFile
+
+
+ROOT = Path(__file__).resolve().parents[1]
+HANDOFF = ROOT / "handoff"
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def digest(path):
+    value = hashlib.sha256()
+    with path.open("rb") as src:
+        for block in iter(lambda: src.read(1024 * 1024), b""):
+            value.update(block)
+    return value.hexdigest()
+
+
+def files(folder):
+    return {p.relative_to(folder) for p in folder.rglob("*") if p.is_file()}
+
+
+def extract(archive, directory):
+    # zipfile.extractall does not restore executable permissions on Linux.
+    seen = set()
+    with ZipFile(archive) as package:
+        for entry in package.infolist():
+            name = entry.filename
+            parts = name.split("/")
+            mode = entry.external_attr >> 16
+            require(parts[0] == "ParallaxFront" and len(parts) > 1 and not {"", ".", ".."}.intersection(parts)
+                    and "\\" not in name and ":" not in name and name.casefold() not in seen
+                    and stat.S_ISREG(mode), f"Unexpected path or type: {name}")
+            seen.add(name.casefold())
+            target = directory / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with package.open(entry) as src, target.open("xb") as dest:
+                shutil.copyfileobj(src, dest, 1024 * 1024)
+            target.chmod(mode & 0o755)
+    return directory / "ParallaxFront"
+
+
+def architecture(path, elf=False, allow_anycpu=False):
+    with path.open("rb") as f:
+        header = f.read(64)
+        if elf:
+            require(header[:6] == b"\x7fELF\x02\x01" and header[18:20] == b"\x3e\x00",
+                    f"Expected x86-64 ELF: {path.name}")
+            return
+        require(header[:2] == b"MZ", f"Missing PE header: {path.name}")
+        offset = int.from_bytes(header[60:64], "little")
+        f.seek(offset)
+        pe = f.read(26)
+        require(pe[:4] == b"PE\0\0", f"Invalid PE: {path.name}")
+        # Shared managed libraries use the portable PE32 CLR header on both platforms.
+        if allow_anycpu and pe[4:6] == b"\x4c\x01" and pe[24:26] == b"\x0b\x01":
+            f.seek(offset + 24 + 96 + 14 * 8)
+            require(int.from_bytes(f.read(4), "little") != 0, f"Missing CLR directory: {path.name}")
+            return
+        require(pe[4:6] == b"\x64\x86" and pe[24:26] == b"\x0b\x02", f"Expected AMD64 PE32+: {path.name}")
+
+
+def verify_runtime(folder, assembly, rid):
+    config = json.loads((folder / f"{assembly}.runtimeconfig.json").read_bytes())["runtimeOptions"]
+    framework, = config["includedFrameworks"]
+    version = framework["version"]
+    require(config["tfm"] == "net10.0" and framework["name"] == "Microsoft.NETCore.App"
+            and version.startswith("10."), f"Expected a self-contained .NET 10 runtime in {assembly}")
+    deps = json.loads((folder / f"{assembly}.deps.json").read_bytes())
+    target = deps["runtimeTarget"]["name"]
+    libraries = deps["targets"][target]
+    require(target.endswith("/" + rid) and f"runtimepack.Microsoft.NETCore.App.Runtime.{rid}/{version}" in libraries,
+            f"Incorrect runtime pack for {assembly}")
+    expected = {Path(f"{assembly}.runtimeconfig.json"), Path(f"{assembly}.deps.json")}
+    for library in libraries.values():
+        for kind in ("runtime", "native"):
+            expected.update(Path(Path(key).name) for key in library.get(kind, {}))
+    linux = rid == "linux-x64"
+    if assembly == "Parallax.Cli":
+        cli = folder / ("Parallax.Cli" if linux else "Parallax.Cli.exe")
+        expected.add(Path(cli.name))
+        architecture(cli, elf=linux)
+        require(not linux or os.access(cli, os.X_OK), "Missing CLI executable bit")
+    else:
+        require("GodotSharp/4.8.0" in libraries, "GodotSharp version does not match the editor")
+        architecture(folder / "GodotSharp.dll", allow_anycpu=True)
+    architecture(folder / f"{assembly}.dll")
+    for layer in ("Core", "App", "Adapters"):
+        architecture(folder / f"Parallax.{layer}.dll", allow_anycpu=True)
+    for name in ("coreclr", "hostfxr", "hostpolicy"):
+        architecture(folder / (f"lib{name}.so" if linux else f"{name}.dll"), elf=linux)
+    return version, expected
+
+
+def verify_files(app, rid):
+    linux = rid == "linux-x64"
+    game = app / ("ParallaxFront.x86_64" if linux else "ParallaxFront.exe")
+    data = app / ("data_Parallax.Godot_linuxbsd_x86_64" if linux else "data_Parallax.Godot_windows_x86_64")
+    architecture(game, elf=linux)
+    require(not linux or os.access(game, os.X_OK), "Missing game executable bit")
+    with (app / "ParallaxFront.pck").open("rb") as pck:
+        require(pck.read(4) == b"GDPC", "Invalid Godot pack")
+
+    expected = {game, app / "ParallaxFront.pck"}
+
+    def compare(source, destination):
+        require(destination.read_bytes() == source.read_bytes(), f"Changed file: {destination.relative_to(app)}")
+        expected.add(destination)
+
+    compare(ROOT / "LICENSE", app / "LICENSE")
+    compare(ROOT / "distribution/README_JA.md", app / "README_JA.md")
+    for relative in files(ROOT / "distribution/LICENSES"):
+        compare(ROOT / "distribution/LICENSES" / relative, app / "LICENSES" / relative)
+    compare(HANDOFF / "03_MOD_SDK_v1.md", app / "sdk/03_MOD_SDK_v1.md")
+    for section in ("contracts", "mods", "profiles"):
+        for source in (HANDOFF / section).rglob("*.json"):
+            compare(source, app / "sdk" / source.relative_to(HANDOFF))
+
+    versions = set()
+    for directory, assembly in ((data, "Parallax.Godot"), (app / "cli", "Parallax.Cli")):
+        version, runtime_files = verify_runtime(directory, assembly, rid)
+        versions.add(version)
+        expected.update(directory / item for item in runtime_files)
+        for group, pack, profile in (("content", "pf.base", "boundary"), ("examples", "example.latebell", "late-bell")):
+            for source in (HANDOFF / "mods" / pack).rglob("*.json"):
+                compare(source, directory / group / source.relative_to(HANDOFF))
+            name = Path(f"profiles/{profile}.json")
+            compare(HANDOFF / name, directory / group / name)
+    require(len(versions) == 1, "Different game and CLI runtime versions")
+    version = versions.pop()
+    require(version in (app / "LICENSES/SOURCES.md").read_text(encoding="utf-8"), "Update .NET license notices")
+    actual = files(app)
+    difference = actual ^ {p.relative_to(app) for p in expected}
+    require(not difference, f"Unexpected or missing package files: {sorted(map(str, difference))}")
+    return {"fileCount": len(actual), "runtime": version, "architecture": "x86_64"}
+
+
+def smoke_linux(app, logs):
+    original = {p: digest(app / p) for p in files(app)}
+    home = app.parent / "home"
+    home.mkdir()
+    env = {"HOME": str(home), "PATH": str(home / "empty"), "LANG": "C.UTF-8",
+           "XDG_DATA_HOME": str(home / "data"), "XDG_CACHE_HOME": str(home / "cache"),
+           "XDG_CONFIG_HOME": str(home / "config"), "DOTNET_MULTILEVEL_LOOKUP": "0"}
+
+    def run(name, *args):
+        log = logs / (name + ".log")
+        with log.open("xb") as output:
+            result = subprocess.run(args, cwd=home, env=env, stdout=output, stderr=subprocess.STDOUT, timeout=180)
+        require(result.returncode == 0, f"{name} failed. See {log}")
+        return log.read_text(encoding="utf-8")
+
+    startup = run("game", app / "ParallaxFront.x86_64", "--headless", "--audio-driver", "Dummy", "--quit-after", "4")
+    build = re.search(r"Parallax Front (\S+) / Linux / boundary", startup)
+    require(build and "Startup failed" not in startup and "ERROR:" not in startup,
+            "Startup check failed. See game.log")
+    cli = app / "cli/Parallax.Cli"
+    acceptance = logs / "accept-p0"
+    run("cli", sys.executable, "-B", ROOT / "tools/accept-p0.py", "--cli", cli, "--out", acceptance)
+    report = json.loads((acceptance / "report.json").read_bytes())
+    require(report["passed"] and report["totalStates"] == 415, "CLI acceptance failed")
+    # The oracle suite supplies external inputs. Check shipping defaults and the SDK example too.
+    for profile, options in (("boundary", ()), ("late-bell", ("--root", app / "sdk/mods",
+                                                              "--profile", app / "sdk/profiles/late-bell.json"))):
+        trace = home / f"{profile}.ndjson"
+        result = json.loads(run(profile, cli, "run", *options, "--trace", trace, "--out", home / profile))
+        require(result["build"] == build.group(1), "Game and CLI build identifiers differ")
+        expected = acceptance / ("traces/boundary.ndjson" if profile == "boundary" else "late-bell.ndjson")
+        require(trace.read_bytes() == expected.read_bytes(), f"Incorrect shipped scenario: {profile}")
+    require(original == {p: digest(app / p) for p in files(app)}, "Installed files changed while running")
+    return {"headlessStartup": True, "build": build.group(1), "startupWarnings": startup.count("WARNING:"),
+            "verifiedStates": report["totalStates"], "installedFilesUnchanged": True}
+
+
+def check(out, stage, logs, report):
+    lines = (out / "SHA256SUMS").read_text(encoding="ascii").splitlines()
+    require(len(lines) == 2, "Expected two archive checksums")
+    for rid in ("win-x64", "linux-x64"):
+        name = f"ParallaxFront-{stage}-{rid}.zip"
+        checksum = digest(out / name)
+        require(f"{checksum}  {name}" in lines, f"SHA-256 mismatch: {name}")
+        with TemporaryDirectory(dir=logs) as temp:
+            app = extract(out / name, Path(temp))
+            details = verify_files(app, rid)
+            report[rid] = dict(details, sha256=checksum)
+            if rid == "linux-x64":
+                report[rid].update(smoke_linux(app, logs))
+            else:
+                report[rid]["execution"] = "not run (static inspection only)"
+    require(report["linux-x64"]["runtime"] == report["win-x64"]["runtime"], "Platform runtime mismatch")
+    report["passed"] = True
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--out", type=Path, required=True, help="Directory produced by package.py")
+    parser.add_argument("--stage", default="P0")
+    parser.add_argument("--evidence", type=Path, help="New evidence directory. Defaults to OUT/logs/check")
+    args = parser.parse_args()
+    if not args.out.is_dir() or not re.fullmatch(r"P[0-9]+", args.stage):
+        parser.error("Expected an existing package directory and a stage such as P0.")
+    logs = (args.evidence or args.out / "logs/check").absolute()
+    try:
+        logs.mkdir(parents=True, exist_ok=False)
+    except OSError as error:
+        parser.error(str(error))
+    report = {"stage": args.stage, "passed": False}
+    try:
+        check(args.out, args.stage, logs, report)
+    except (BadZipFile, KeyError, ValueError, OSError, subprocess.SubprocessError) as error:
+        report["error"] = str(error)
+        print(error, file=sys.stderr)
+    path = logs / "report.json"
+    path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    print(path)
+    return 0 if report["passed"] else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

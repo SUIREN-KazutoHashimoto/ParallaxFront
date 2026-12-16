@@ -1,0 +1,9 @@
+<Project>
+  <!-- Only distributable packs and profiles are copied. Fixtures and test tools stay outside the product. -->
+  <ItemGroup>
+    <Content Include="$(MSBuildThisFileDirectory)handoff/mods/pf.base/**/*" Link="content/mods/pf.base/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="$(MSBuildThisFileDirectory)handoff/profiles/boundary.json" Link="content/profiles/boundary.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="$(MSBuildThisFileDirectory)handoff/mods/example.latebell/**/*" Link="examples/mods/example.latebell/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="$(MSBuildThisFileDirectory)handoff/profiles/late-bell.json" Link="examples/profiles/late-bell.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

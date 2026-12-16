@@ -1,0 +1,5 @@
+handoff/** -text
+*.cs text eol=lf
+*.sh text eol=lf
+*.py text eol=lf
+distribution/LICENSES/** -text

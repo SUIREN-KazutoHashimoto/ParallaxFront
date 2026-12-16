@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Parallax.App/Parallax.App.csproj" />
+    <ProjectReference Include="../Parallax.Adapters/Parallax.Adapters.csproj" />
+  </ItemGroup>
+  <Import Project="../../Content.targets" />
+</Project>

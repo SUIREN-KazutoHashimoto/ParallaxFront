@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Parallax.Adapters/Parallax.Adapters.csproj" />
+    <Project Path="src/Parallax.App/Parallax.App.csproj" />
+    <Project Path="src/Parallax.Cli/Parallax.Cli.csproj" />
+    <Project Path="src/Parallax.Core/Parallax.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Parallax.Tests/Parallax.Tests.csproj" />
+  </Folder>
+</Solution>
