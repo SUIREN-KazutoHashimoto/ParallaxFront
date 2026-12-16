@@ -4,10 +4,16 @@ uniform sampler2D grain : filter_linear_mipmap, repeat_enable;
 uniform float simulation_time = 0.;
 uniform float drive = 0.;
 uniform float bend = 0.;
+uniform bool night = false;
 varying vec2 hull;
 
 void vertex() {
     hull = VERTEX.xz - vec2(6.3, 0.);
+    float beside = abs(hull.y) - (.46 + .24 * (3.75 - hull.x));
+    float crest = 1. - smoothstep(.03, .75, abs(beside));
+    float bow = smoothstep(-4.6, 2.1, hull.x) * (1. - smoothstep(3.3, 4.3, hull.x));
+    float roll = .5 + .5 * sin(4.1 * hull.x + simulation_time * 8.2);
+    VERTEX.y += (.092 + .103 * roll) * drive * bow * crest;
 }
 
 void fragment() {
@@ -30,10 +36,15 @@ void fragment() {
     prop *= smoothstep(3.9, 4.44, -hull.x);
     float froth = clamp(.13 + .95 * fizz + .52 * mist - .54 * blot, .0, 1.);
     float turbulence = drive * fore * (1. - smoothstep(.5,12.6,trail));
-    float edge = .35 * (contact + transom);
+    float edge = (.36 + .28 * drive) * (contact + transom);
     float lace = smoothstep(.21, .85, froth);
-    float foam = clamp(edge + turbulence * (.72 * prop + .64 * v), 0., .9) * (.27 + .74 * lace);
-    ALBEDO = mix(vec3(.28,.59,.62), vec3(.93,.98,.97), lace);
+    float churn = prop * (1. - smoothstep(.0, .7 + trail * .15, abs(s - .59 + wobble)));
+    float broken = smoothstep(.17, .78, fizz + .58 * (mist - .5));
+    float foam = clamp(edge + turbulence * (.87 * prop + .74 * v + .32 * churn), 0., .96)
+        * (.31 + .48 * lace + .21 * broken);
+    vec3 bubbles = mix(vec3(.31,.64,.66), vec3(.97,.99,1.), .24 + .53 * lace + .23 * broken);
+    ALBEDO = bubbles;
+    EMISSION = bubbles * (night ? .032 : .26) * (.30 + .70 * lace);
     ROUGHNESS = .91;
     ALPHA = foam * (1. - smoothstep(100.,163.,length(VERTEX))) * (FRONT_FACING ? 1. : .32);
 }

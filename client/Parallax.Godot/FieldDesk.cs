@@ -126,7 +126,12 @@ internal partial class FieldDesk : Control
             Paint(follow, rig.Mode == CameraMode.Follow);
             Paint(overview, rig.Mode == CameraMode.Overview);
         }
-        cameraStatus.Text = $"{(board.Underwater ? "SUB  " : "")}HDG {rig.Heading:000}°   AGL {rig.Height:0.0} m   ×{rig.ZoomLevel:0.0} ";
+        cameraStatus.Text = $"{(board.Underwater ? "SUB  " : "")}HDG {rig.Heading:000}°   AGL {rig.Clearance} m   ×{rig.ZoomLevel:0.0} ";
+        if (tour != null)
+        {
+            FlightInfo();
+            return;
+        }
         string time = EditingMap ? $"X {editX}   Z {editZ}" : $"T{game.Tick:0000}";
         strip.Text = $"{heading.Text}     {score.Text}      {time}       {cameraStatus.Text}        WASD 移動   Q / E 上下   G 地表   M 音   H 表示   Tab 戻る";
     }
@@ -258,6 +263,11 @@ internal partial class FieldDesk : Control
     public override void _Process(double delta)
     {
         if (toast.Visible && (messageTime -= delta) < 0) toast.Visible = false;
+        if (tour != null)
+        {
+            if (!manualClock) RunFlight();
+            return;
+        }
         if (analysis != null) { ReadAnalysis(); return; }
         if (game?.Status == Progress.PhasePending) { ReadPhase(); return; }
         ReadPlacement();
@@ -287,6 +297,12 @@ internal partial class FieldDesk : Control
         }
         if (board.CameraKey(pressed, text => Notify(text)))
         {
+            GetViewport().SetInputAsHandled();
+            return;
+        }
+        if (tour != null && key != Key.F11)
+        {
+            FlightControl(key);
             GetViewport().SetInputAsHandled();
             return;
         }

@@ -2,7 +2,7 @@ using Godot;
 
 namespace Parallax.Client;
 
-internal enum CameraMode { Free, Overview, Follow, Surface }
+internal enum CameraMode { Free, Overview, Follow, Surface, Guided }
 
 /// <summary>A metre-scale spectator rig, independent of the match clock and of the units' decisions.</summary>
 internal sealed class FieldCamera(Camera3D lens)
@@ -28,6 +28,8 @@ internal sealed class FieldCamera(Camera3D lens)
         ? height(eye.X, eye.Z) : SurfaceAtEye);
     private float SurfaceAtEye => Math.Max(height(eye.X, eye.Z), islands?.Sea ?? float.MinValue);
     internal Vector3 Position => eye;
+    public string Clearance => Height.ToString(Height < 10 ? "0.00" : "0.0",
+        System.Globalization.CultureInfo.InvariantCulture);
     public float Heading => Mathf.PosMod(Mathf.RadToDeg(yaw), 360);
     public float ZoomLevel => 65f / lens.Fov;
 
@@ -92,16 +94,16 @@ internal sealed class FieldCamera(Camera3D lens)
         Apply();
     }
 
-#if DEBUG
     public void Shot(Vector3 position, Vector3 focalPoint, float degrees)
     {
         Free();
+        Mode = CameraMode.Guided;
         eye = position;
         lens.Fov = degrees;
         LookToward(focalPoint);
         Apply();
     }
-#endif
+
     public void Free()
     {
         path = null;
@@ -140,7 +142,7 @@ internal sealed class FieldCamera(Camera3D lens)
     {
         var here = Capture();
         destination();
-        if (Mode is CameraMode.Free or CameraMode.Overview) FlyBetween(here, Capture(), Mode);
+        if (Mode is CameraMode.Free or CameraMode.Overview or CameraMode.Surface) FlyBetween(here, Capture(), Mode);
     }
 
     private void FlyBetween(View here, View saved, CameraMode endMode)
@@ -275,7 +277,7 @@ internal sealed class FieldCamera(Camera3D lens)
     public void Look(Vector2 delta)
     {
         path = null;
-        if (Mode == CameraMode.Overview) Free();
+        if (Mode is CameraMode.Overview or CameraMode.Guided) Free();
         float rate = .0035f / ZoomLevel;
         yaw += delta.X * rate;
         pitch = Mathf.Clamp(pitch - delta.Y * rate, -1.552f, 1.552f);
@@ -284,6 +286,7 @@ internal sealed class FieldCamera(Camera3D lens)
 
     public void Zoom(float ratio)
     {
+        if (Mode == CameraMode.Guided) Free();
         path = null;
         if (Mode == CameraMode.Follow)
             distance = Mathf.Clamp(distance / ratio, flight ? 7f : 4.4f, 140f);

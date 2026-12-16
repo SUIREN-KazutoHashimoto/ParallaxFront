@@ -82,6 +82,11 @@ internal partial class FieldBoard
             return;
         }
         bool submerged = actor.Layer == "underwater";
+        if (!submerged)
+            drive = actor.WakeStart is double start
+                ? Mathf.SmoothStep(0, .31f, (float)(elapsed - start)) *
+                    (1 - Mathf.SmoothStep(0, 1.1f, (float)(elapsed - actor.Departed - actor.Seconds)))
+                : 0;
         if (submerged)
         {
             float lower = terrain.Height(position.X, position.Z) + 1.02f;

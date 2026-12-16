@@ -70,6 +70,7 @@ internal partial class FieldDesk
                 Press(overview);
             }
             await CheckCamera(Require, Shot);
+            await CheckTour(Require, Shot);
             await CheckLargeField(Press, Require, Shot);
             Press(presets[1]);
             Require(!view.Units.Any(u => u.Layer == "ground") && view.Units.Any(u => u.Layer == "air"), "Sea with air");

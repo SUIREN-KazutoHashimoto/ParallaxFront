@@ -20,11 +20,15 @@ internal partial class FieldDesk
         Expand(true, true);
         Select("A1");
         CameraInput(Key.R);
+        CameraInput(Key.G, glide: true);
+        check(rig.Gliding && rig.AdvanceView(10) && rig.Mode == CameraMode.Surface &&
+            Mathf.Abs(rig.Height - 1.65f) < .003f, "Shift G glides down to eye level and holds clearance");
+        CameraInput(Key.G);
         CameraInput(Key.G);
         check(rig.Mode == CameraMode.Surface && Mathf.Abs(rig.Height - 1.65f) < .003f, "G starts at eye level");
         for (int i = 0; i < 10; i++) rig.Move(Vector3.Down, .1, false, false);
         board.Zoom(1);
-        check(Mathf.Abs(rig.Height - .45f) < .003f, "Skim has a lower limit");
+        check(Mathf.Abs(rig.Height - .45f) < .003f && rig.Clearance == "0.45", "Skim shows the exact lower limit");
         await shot("field-low");
         var mark = rig.Position;
         CameraInput(Key.Key5, true);
@@ -100,6 +104,8 @@ internal partial class FieldDesk
                 check(board.HasWake("A3"), "Boat leaves moving foam");
                 await shot("wake");
             }
+            if (tick is 16 or 17 or 25 or 33)
+                check(board.Wash("A3") > .95f, $"Uninterrupted foam across a moving waypoint at T{tick}");
             if (tick == 40)
             {
                 check(sample.State.Units.Single(u => u.Id == "A2").Position == sample.State.Units.Single(u => u.Id == "B2").Position &&
@@ -146,6 +152,9 @@ internal partial class FieldDesk
         check(!board.AudioActive, "No queued sound after changing observer");
         check(board.VisibleIds.SequenceEqual(["A1"]) && !board.HasWake("A3"),
             "Remove the wake with the hidden actor");
+        board.Present(sample.Observe(new Audience(Perspective.All), 0), "A1", 1);
+        check(board.VisibleIds.Contains("A3") && board.Wash("A3") == 0,
+            "Restoring the full view never carries over foam from another perspective");
         board.Overview();
         Select("A1");
         board.Visit(false);
@@ -183,6 +192,47 @@ internal partial class FieldDesk
         Prepare(start, true);
     }
 
+    private async Task CheckTour(Action<bool, string> check, Func<string, Task> shot)
+    {
+        var before = JsonData.Text(game.State);
+        var originalId = game.Id;
+        void Keypress(Key key) => _UnhandledKeyInput(new InputEventKey { Keycode = key, Pressed = true });
+        var rig = board.Rig;
+        StartFlight();
+        check(tour != null && board.Clean && expanded && strip.Visible && board.FlightAudio &&
+            rig.Mode == CameraMode.Guided && Mathf.Abs(rig.Height - .45f) < .002f, "Guided spectator entry");
+        await shot("tour-entry");
+        Keypress(Key.Space);
+        AdvanceFlight(3);
+        check(tour!.Time == 0 && !board.FlightAudio && !board.AudioActive, "Pause the preview and drop queued audio");
+        Keypress(Key.Space);
+        AdvanceFlight(12.08f);
+        check(rig.Height > 660 && board.Displayed?.Tick == 114, "Flight across the channel");
+        await shot("tour-high");
+        Keypress(Key.H);
+        rig.Look(new(18, 12));
+        rig.Move(Vector3.Right, .08, false, false);
+        var free = rig.Position;
+        AdvanceFlight(.6f);
+        check(rig.Mode == CameraMode.Free && rig.Position == free && !strip.Visible && board.Displayed?.Tick == 117,
+            "Movement releases the guided camera without stopping the preview");
+        Keypress(Key.V);
+        check(rig.Mode == CameraMode.Guided && board.Displayed?.Tick == 54 && strip.Visible,
+            "V restarts the preview at ground level");
+        AdvanceFlight(20);
+        Keypress(Key.F);
+        check(board.Following, "Switch to the ship during the final descent");
+        AdvanceFlight(6);
+        check(tour!.Paused && tour.Time == 24 && !board.FlightAudio && board.Displayed?.Tick == 174,
+            "At the end, keep controls available without recording");
+        await shot("tour-end");
+        Keypress(Key.Escape);
+        check(tour == null && !board.Clean && !expanded && !strip.Visible && !board.Following &&
+            originalId == game.Id && game.Status == Progress.Ready && game.Tick == 0 && board.Displayed?.Tick == 0 &&
+            JsonData.Text(game.State) == before && saved == null && writer == null,
+            "Leaving the sample returns to the original ready session, without a recording or a changed clock");
+    }
+
     private async Task CheckLargeField(Action<Button> press, Action<bool, string> check, Func<string, Task> shot)
     {
         var original = content;
@@ -193,6 +243,8 @@ internal partial class FieldDesk
             "Large field places 512 projected models");
         check(board.Rig.Height > 2600, "Overview fits the complete 128 by 128 map");
         await shot("large-overview");
+        check(board.CrowdCount is > 400 and < 512 && board.CrowdPins is > 0 and < 32 && board.Named("A1"),
+            "Combine distant pins, keeping the current selection legible");
         press(start);
         game.Advance(TimeSpan.FromSeconds(1.1));
         Arrived();
@@ -203,6 +255,8 @@ internal partial class FieldDesk
         check(board.VisibleIds.SequenceEqual(["A1"]) && board.Following && game.Tick == 11,
             "One observer while the large field is paused");
         await shot("large-low");
+        check(board.CrowdCount == 0 && board.CrowdPins == 0 && board.Named("A1"),
+            "An individual perspective retains no counters or pins for hidden units");
         press(audienceButtons[0]);
         check(board.VisibleIds.Length == 512, "Restoring the large world does not lose distant models");
         game.Finish();
@@ -268,23 +322,17 @@ internal partial class FieldDesk
 
 internal partial class FieldBoard
 {
+    internal int CrowdCount => grouped.Count;
+    internal int CrowdPins => groups;
+    internal bool Named(string id) => tags.ContainsKey(id);
     internal SurveyView? Displayed => view;
 
-    internal void DisplaySample(SurveyView sample, float fraction)
-    {
-        Present(sample, null, 1);
-        rate = 0;
-        elapsed = (sample.Tick + fraction) / (double)FieldScenario.TickHz;
-        foreach (var actor in actors.Values)
-            if (actor.Model.Visible) Pose(actor);
-        DrawScene();
-    }
     internal void BeginAudio() => RenderAudio(Audio);
     internal bool AudioActive => Audio.IsPlaying;
     internal int Headlights => headlights.Count(l => l.Visible);
-    internal Transform3D Body(string id) => actors[id].Model.Transform;
-    internal bool HasWake(string id) => actors[id].Model.Visible &&
-        actors[id].Effect!.GetShaderParameter("drive").AsSingle() > .1f;
+    internal float Wash(string id) => actors[id].Model.Visible ?
+        actors[id].Effect!.GetShaderParameter("drive").AsSingle() : 0;
+    internal bool HasWake(string id) => Wash(id) > .1f;
     internal float WheelGap(string id)
     {
         var actor = actors[id];

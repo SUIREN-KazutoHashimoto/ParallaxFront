@@ -193,6 +193,7 @@ internal static partial class Forest
         material.SetShaderParameter("sea_level", world.Sea);
         material.SetShaderParameter("rain", rain ? 1f : 0f);
         material.SetShaderParameter("outcrop", true);
+        material.SetShaderParameter("loam", SoilDetail.Get());
         mesh.SurfaceSetMaterial(0, material);
         return mesh;
     }

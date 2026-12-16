@@ -3,7 +3,9 @@
 同じ場所にいる駒でも、届いた情報によって行動が変わる様子を観戦するシミュレーターです。3D の地表を歩くように移動し、上空へ飛び上がり、各陣営の判断を記録から見直せます。
 
 - [配布版の起動と操作](distribution/README_JA.md)
+- [P4 の自由カメラ、画質別の実測、配布確認](docs/P4-validation.md)
 - [開発仕様と試験データ](handoff/00_START_HERE.md)
+- [記録の分岐・比較、連続実行と計測結果](docs/P4-analysis.md)
 - [作戦フェーズと途中復元の試験](docs/P3-validation.md)
 - [手動エディターと書き出しの試験](docs/P2-validation.md)
 - [広域マップとローカル配置の試験](docs/P1-validation.md)
@@ -13,7 +15,11 @@
 
 ## 最初に試すこと
 
-「広域マップ」で「統合」を選ぶと4層を観戦できます。Page Up / Page Down で対象を選び、R で接近、F で追従してください。海上マップでは海面下まで潜れます。
+最初の画面の「体験飛行」を押すと、調査車の前から高度約 671 m まで上がり、船の近くに降りてくる 24 秒の観戦が始まります。WASD や右ドラッグでいつでも操縦を引き継げます。Space で一時停止、V で最初から、Esc で広域マップの準備画面へ移ります。
+
+「広域マップ」で「統合」を選ぶと地上・海上・水中・空中の4層を観戦できます。初期選択の A1 に R で接近し、G で目線の高さに合わせ、Q で地表 45 cm まで下げてください。H で画面表示を隠し、Shift＋Home で上空へ、Shift＋G で足元へ、Shift＋R で選択した駒に向かって滑らかに移動できます。試合を停止したままでも操作できます。
+
+Page Up / Page Down で対象を選び、F で追従します。G で地表に沿う移動を解除すると、水面下にも潜れます。Ctrl＋5〜9 で視点を保存し、数字だけで復帰、Shift＋数字で滑らかに移動します。F2 は画質、M は音の切替です。
 
 直線コースの標準で開始し、結果画面で「リプレイ」を開いて 70 tick に移動してください。「全体」では目標が X 80、「個体」で B1 を選ぶと X 60 です。右矢印で 1 tick 進めると、B1 は更新を受け取って再び動き出します。Late Bell ではその連絡が 10 tick 遅れます。
 
@@ -38,17 +44,18 @@ godot --path client/Parallax.Godot
 tools/check-ui.sh artifacts/first-ui
 tools/check-fields.sh artifacts/first-fields
 tools/flight-preview.sh artifacts/first-flight
+tools/field-flight.sh artifacts/first-islands
 ```
 
-動画記録だけは ffmpeg と ffprobe が必要です。15 秒のカメラ移動を 30 fps で出力します。連番画像はゲーム内の描画結果です。動画のコマ数は実行環境の描画性能を示しません。
+動画記録だけは ffmpeg と ffprobe が必要です。直線コースは15秒、統合マップは24秒のカメラ移動を 30 fps で出力します。統合マップは体験飛行と同じカメラ経路、0.5 倍速の試合、ステレオ合成音を使用します。1920×1080 の映像と音声を最後までデコードし、カメラの移動量と 720 枚の画像を検査します。連番画像はゲーム内の描画結果です。動画のコマ数は実行環境の描画性能を示しません。
 
 ## 配布版の作成
 
 [公式の .NET 用エクスポートテンプレート](https://godotengine.org/download/archive/4.8-stable/) をエディターと同じ版で用意します。Linux x64 から両プラットフォーム用の自己完結版を作成し、展開して確認できます。
 
 ```bash
-python3 tools/package.py --stage P3 --out artifacts/dist
-python3 tools/check-package.py --stage P3 --out artifacts/dist
+python3 tools/package.py --stage P4 --out artifacts/dist
+python3 tools/check-package.py --stage P4 --out artifacts/dist
 ```
 
 Windows 版では PE 形式、アーキテクチャ、依存物、同梱データ、ZIP の整合性を検査します。Linux 版ではシステムの .NET SDK に依存せずにゲームを起動し、配布 CLI で受入試験を実行します。Windows 上での画面確認はこのスクリプトに含まれません。

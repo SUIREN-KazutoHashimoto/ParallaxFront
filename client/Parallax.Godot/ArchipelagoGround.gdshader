@@ -2,6 +2,7 @@ shader_type spatial;
 render_mode diffuse_burley, specular_schlick_ggx;
 
 #include "res://CoastTrack.gdshaderinc"
+#include "res://Soil.gdshaderinc"
 
 uniform sampler2D grain : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform float sea_level;
@@ -62,10 +63,11 @@ void fragment() {
     vec3 ground = mix(base, submerged, water);
     float puddle = rain * (1. - smoothstep(.004,.065,incline)) *
         smoothstep(.523,.674, cover + .23 * (grit - .5)) * smoothstep(0., .21, h);
+    vec3 bump = vec3(grit - .5, 0., sand - .5) * (outcrop ? .52 : .22);
+    scatter_soil(p, length(VERTEX), outcrop ? .0 : beach * (1. - rock), rain, ground, bump);
     ALBEDO = ground * (1. - rain * .18 - .15 * puddle) * (.82 + .24 * broad);
     ROUGHNESS = mix(mix(.93, .56, max(rain, water)), .152, puddle);
     SPECULAR = .054 + .13 * rain + .39 * puddle;
-    vec3 bump = vec3(grit - .5, 0., sand - .5) * (outcrop ? .52 : .28);
     bump *= (1. - .84 * puddle);
     NORMAL = normalize(NORMAL + (VIEW_MATRIX * vec4(bump, 0.)).xyz);
 }

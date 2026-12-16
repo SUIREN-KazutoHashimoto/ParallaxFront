@@ -19,6 +19,11 @@ vec3 unpaved(vec3 grass, vec2 pos, float coarse, float grit, float gravel, float
         max(1. - max(links.g, links.a), .0) * 10. + length(vec2(dist.y, transverse.x)));
     float noise = (coarse - .5) * .38 + (grit - .5) * .62 + (gravel - .5) * .40;
     float shoulder = 1. - smoothstep(1.01 - footprint, 1.79 + footprint, width + noise);
+    if (dot(links, vec4(1.)) < 1.5) {
+        // Worn tracks fade into grass at the last house, without a circular cap.
+        float end_m = dot(offset, links.rg - links.ba);
+        shoulder *= smoothstep(-.15, 6.2, end_m + 1.85 * noise);
+    }
     float rut = 1. - smoothstep(.08, .39 + footprint, abs(width - .85) + .17 * noise);
     vec3 dirt = mix(vec3(.425,.373,.281),vec3(.653,.562,.432), rut);
     dirt *= .97 + noise * .51 + (gravel - .5) * .24;

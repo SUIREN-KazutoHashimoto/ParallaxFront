@@ -32,6 +32,7 @@ internal static partial class VehicleModels
             material.SetShaderParameter("glass", glass);
             material.SetShaderParameter("wheels", wheels);
             material.SetShaderParameter("road", layer == "ground");
+            material.SetShaderParameter("launch", layer == "surface");
             material.SetShaderParameter("night", terrain.Night);
             return material;
         }
@@ -40,7 +41,7 @@ internal static partial class VehicleModels
         PlaneMesh? patch = layer switch
         {
             "ground" => new() { Size = new(6, 3.6f), SubdivideWidth = 11, SubdivideDepth = 7 },
-            "surface" => new() { Size = new(22, 12) },
+            "surface" => new() { Size = new(22, 12), SubdivideWidth = 42, SubdivideDepth = 25 },
             _ => null
         };
         return new(body.Mesh(), windows.Mesh(), moving.Mesh(), DistantHull(layer, team), paint, Coating(glass: true),
@@ -122,7 +123,11 @@ internal static partial class VehicleModels
             Shader = GD.Load<Shader>(water ? "res://VehicleWake.gdshader" : "res://VehicleContact.gdshader"),
             RenderPriority = 2
         };
-        if (water) effect.SetShaderParameter("grain", terrain.Grain);
+        if (water)
+        {
+            effect.SetShaderParameter("grain", terrain.Grain);
+            effect.SetShaderParameter("night", terrain.Night);
+        }
         root.AddChild(new MeshInstance3D
         {
             Name = water ? "Waterline" : "Contact", Mesh = kit.Patch, MaterialOverride = effect,

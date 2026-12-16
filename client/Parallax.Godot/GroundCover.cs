@@ -7,7 +7,7 @@ namespace Parallax.Client;
 /// The mesh, seed and sample locations never depend on the direction from which a tile is reached.</summary>
 internal sealed class GroundCover
 {
-    private const int Step = 8, Count = 192, Radius = 2;
+    private const int Step = 8, Count = 222, Radius = 2;
     private readonly Node3D host;
     private readonly Func<float, float, float> height;
     private readonly Func<float, float, float, bool> open;
@@ -126,11 +126,13 @@ internal sealed class GroundCover
             Point(tip, Colors.White);
             indices.AddRange([a, a + 1, a + 2, a + 2, a + 1, a + 3, a + 2, a + 3, a + 4]);
             if (i >= 2) continue;
-            var grain = new Color("ffda9f");
-            Point(tip - blade * 1.59f, grain);
-            Point(tip + blade * 1.59f, grain);
-            Point(tip + stalk * .17f + bend * .11f, new("fff2bd"));
-            indices.AddRange([a + 5, a + 6, a + 7]);
+            var awn = stalk * .17f + bend * .18f;
+            var ear = tip + awn * .36f;
+            Point(tip - awn * .13f, new("c5ac6a"));
+            Point(ear - blade * .68f, new("e6c68a"));
+            Point(ear + blade * .68f, new("f3db9f"));
+            Point(tip + awn, new("ffedb7"));
+            indices.AddRange([a + 5, a + 6, a + 7, a + 6, a + 7, a + 8]);
         }
         var mesh = MeshFactory.Make([.. vertices], [.. normals], [.. indices], [.. colors]);
         mesh.SurfaceSetMaterial(0, finish);

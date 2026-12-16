@@ -16,6 +16,7 @@ internal partial class FieldBoard : SpectatorViewport
         public Vector3 Start, Target, CellCenter;
         public readonly ShaderMaterial? Effect = effect;
         public double Departed;
+        public double? WakeStart;
         public float Fraction = 1, Seconds, StartYaw, TargetYaw;
     }
 
@@ -132,6 +133,7 @@ internal partial class FieldBoard : SpectatorViewport
             if (!moving || discontinuity)
             {
                 // Do not draw a route from an earlier perspective, a seek or a previous setup.
+                actor.WakeStart = null;
                 actor.Start = actor.Target = target;
                 actor.Fraction = 1;
                 if (discontinuity || next.Tick == 0) actor.TargetYaw = 0;
@@ -147,6 +149,14 @@ internal partial class FieldBoard : SpectatorViewport
                 if (travel.X != 0 || travel.Z != 0) actor.TargetYaw = -Mathf.Atan2(travel.Z, travel.X);
                 actor.Target = target;
                 actor.Fraction = 0;
+                // Continuous travel over a new cell boundary should not abruptly stop the wash.
+                // A presentation-only offset at a shared stop cannot start a new wake.
+                if (actor.Layer == "surface")
+                {
+                    if (travel == Vector3.Zero) actor.WakeStart = null;
+                    else if (actor.WakeStart == null || elapsed - actor.Departed - actor.Seconds > .055)
+                        actor.WakeStart = elapsed;
+                }
                 actor.Departed = elapsed;
                 actor.Seconds = travel == Vector3.Zero ? .32f : movement[unit.Type] / (float)FieldScenario.TickHz;
             }
@@ -201,7 +211,7 @@ internal partial class FieldBoard : SpectatorViewport
             changed = true;
         }
         if (changed) DrawScene();
-        MixAudio(rate > 0);
+        MixAudio(rate > 0 || FlightAudio);
     }
 
     internal override void RenderAudio(FieldSound mixer) =>

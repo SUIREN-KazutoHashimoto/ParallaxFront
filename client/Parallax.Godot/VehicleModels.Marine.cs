@@ -142,8 +142,36 @@ internal static partial class VehicleModels
             new(-1.079f, 2.553f), new(-3.682f, 2.421f)]);
         p.Box(Flap, new(2.598f, 1.065f, 0), new(.783f, .177f, .902f));
         p.Box(MarineBlue, new(2.598f, 1.163f, 0), new(.672f, .044f, .785f));
+        // A short mast with a daylight marker, a cabin roof grab rail and canvas edging.
+        p.Box(MarineBlue, new(1.155f, 2.657f, 0), new(.33f, .096f, .37f));
+        p.Rod(Alloy, new(1.155f, 2.65f, 0), new(1.016f, 3.61f, 0), .043f);
+        p.Rod(Ivory, new(1.065f, 3.251f, -.449f), new(1.065f, 3.251f, .449f), .044f);
+        p.Rod(Rescue, new(1.016f, 3.61f, 0), new(1.016f, 3.747f, 0), .067f);
+        p.Rod(Graphite, new(1.016f, 3.747f, 0), new(1.016f, 3.779f, 0), .079f);
+        p.Rod(MarineBlue, new(-3.68f, 2.373f, -1.063f), new(-3.68f, 2.373f, 1.063f), .029f);
+        p.Rod(Alloy, new(-3.53f, 1.83f, -.99f), new(-2.96f, 2.405f, -.99f), .026f);
+        p.Rod(Alloy, new(-3.53f, 1.83f, .99f), new(-2.96f, 2.405f, .99f), .026f);
         foreach (int s in Sides)
         {
+            Vector3 Rim(float x, float y) => new(x, y, s * .838f);
+            p.Rod(Alloy, Rim(-.906f, 2.748f), Rim(1.634f, 2.748f), .02f);
+            foreach (float x in new[] { -.906f, .357f, 1.634f })
+                p.Rod(Alloy, Rim(x, 2.583f), Rim(x, 2.75f), .024f);
+            // Deck cleats, hanging rubber fenders and the lines fastening them to the railing.
+            foreach (var (x, half) in new[] { (-2.845f, 1.408f), (1.61f, 1.39f) })
+            {
+                Vector3 At(float dx, float h, float outboard) => new(x + dx, h, s * (half + outboard));
+                p.Box(Alloy, At(0, .943f, -.216f), new(.222f, .085f, .092f));
+                p.Rod(Graphite, At(-.18f, 1.011f, -.216f), At(.18f, 1.011f, -.216f), .032f);
+                p.Rod(Sand, At(0, 1.501f, -.092f), At(.044f, .939f, .121f), .014f, 7);
+                p.Rod(Sand, At(.044f, .939f, .121f), At(.109f, .796f, .113f), .014f, 7);
+                p.Rod(MarineBlue, At(.11f, .84f, .113f), At(.173f, .282f, .104f), .106f, 12);
+                p.Rod(Ivory, At(.119f, .771f, .113f), At(.163f, .353f, .105f), .114f, 12);
+                p.Rod(MarineBlue, At(.132f, .682f, .112f), At(.137f, .638f, .111f), .116f, 12);
+            }
+            p.Rod(Alloy, new(-4.10f, .82f, s * .876f), new(-4.434f, .212f, s * .843f), .019f);
+            for (int i = 0; i < 3; i++)
+                p.Box(MarineBlue, new(-2.96f + i * .397f, 1.11f, s * .611f), new(.244f, .074f, .028f));
             Vector3? prev = null;
             foreach (var (x, w, y) in stations)
             {

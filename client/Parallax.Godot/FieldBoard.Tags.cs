@@ -19,9 +19,71 @@ internal partial class FieldBoard
         return camera.IsPositionBehind(p) ? new(-1000, -1000) : camera.UnprojectPosition(p);
     }
 
+    private readonly record struct Pin(string Id, Vector2 Point, Color Tint);
+    private readonly HashSet<string> grouped = [];
+    private int groups;
+
+    // Aggregate on screen after projecting the current audience. Nearby actors, the current
+    // selection and small rosters retain individual pins. No lookup in the scenario roster.
+    private void DrawCrowds(Rect2 bounds)
+    {
+        if (view == null || view.Units.Length <= 32 || Painting) return;
+        var buckets = new Dictionary<Vector2I, List<Pin>>();
+        var size = new Vector2(54, 44);
+        foreach (var unit in view.Units)
+        {
+            if (unit.Id == selected) continue;
+            var actor = actors[unit.Id];
+            var p = actor.Model.Position;
+            if (camera.IsPositionBehind(p) || camera.Position.DistanceSquaredTo(p) < 120 * 120) continue;
+            var pixel = camera.UnprojectPosition(p);
+            if (!bounds.HasPoint(pixel)) continue;
+            var key = (Vector2I)(pixel / size);
+            if (!buckets.TryGetValue(key, out var bucket)) buckets[key] = bucket = [];
+            bucket.Add(new(unit.Id, pixel, actor.Accent.Lightened(.4f)));
+        }
+        foreach (var (key, bucket) in buckets)
+        {
+            if (bucket.Count < 3) continue;
+            groups++;
+            var centre = ((Vector2)key + Vector2.One * .5f) * size;
+            var mean = Vector2.Zero;
+            foreach (var pin in bucket)
+            {
+                grouped.Add(pin.Id);
+                mean += pin.Point;
+            }
+            mean /= bucket.Count;
+            var at = (centre + (mean - centre).Clamp(new Vector2(-5, -7), new Vector2(5, 7))).Round();
+            var box = new Rect2(at - new Vector2(20, 14), new(40, 28));
+            if (!bounds.Encloses(box))
+            {
+                // Restore individual pins at the edge instead of painting a clipped label.
+                groups--;
+                foreach (var pin in bucket) grouped.Remove(pin.Id);
+                continue;
+            }
+            occupied.Add(box);
+            tags[bucket.MinBy(p => p.Point.DistanceSquaredTo(mean)).Id] = box;
+            DrawRect(box, new Color("101712ed"));
+            DrawString(Bold, box.Position + new Vector2(0, 18), bucket.Count.ToString(),
+                HorizontalAlignment.Center, box.Size.X, 15, White);
+            int n = 0;
+            foreach (var side in bucket.GroupBy(p => p.Tint))
+            {
+                float x = Mathf.Round(box.Size.X * n / bucket.Count);
+                n += side.Count();
+                float next = Mathf.Round(box.Size.X * n / bucket.Count);
+                DrawRect(new(box.Position + new Vector2(x, 24), new Vector2(next - x, 4)), side.Key);
+            }
+        }
+    }
+
     public override void _Draw()
     {
         tags.Clear();
+        grouped.Clear();
+        groups = 0;
         if (terrain == null || Clean || view == null) return;
         DrawEditor();
         if (!ShowTags) return;
@@ -41,8 +103,10 @@ internal partial class FieldBoard
             if (task.Kind == "bonus") DrawCircle(pixel, 3, Gold);
         }
 
+        DrawCrowds(bounds);
         foreach (var unit in view.Units.OrderByDescending(u => u.Id == selected))
         {
+            if (grouped.Contains(unit.Id)) continue;
             var actor = actors[unit.Id];
             var p = actor.Model.Position;
             var anchor = p + Vector3.Up * (unit.Layer switch { "ground" => 2.6f, "surface" => 3.6f, _ => 1.1f });

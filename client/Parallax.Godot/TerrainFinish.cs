@@ -12,6 +12,7 @@ internal sealed class TerrainFinish
     public TerrainFinish(ShaderMaterial full, Texture2D grain, float level, bool road = false, bool sea = false, bool rain = false)
     {
         this.full = full;
+        if (!sea) full.SetShaderParameter("loam", SoilDetail.Get());
         simple = new() { Shader = GD.Load<Shader>(sea ? "res://SimpleSea.gdshader" : "res://SimpleGround.gdshader") };
         simple.SetShaderParameter("grain", grain);
         simple.SetShaderParameter("level", level);

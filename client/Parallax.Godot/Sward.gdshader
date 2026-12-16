@@ -20,8 +20,8 @@ void vertex() {
     VERTEX.xz += tip * tip * vec2(.038, -.014) * (gust + .28 * sin(dot(p.xz, vec2(3.,1.)) + 3.9 * display_time));
 }
 void fragment() {
-    ALBEDO = COLOR.rgb * mix(vec3(.47,.54,.45),vec3(.94,.98,.85),tip) * sun;
-    EMISSION = COLOR.rgb * (.012 + .088 * tip);
+    ALBEDO = COLOR.rgb * mix(vec3(.58,.64,.49),vec3(.96,.99,.88),tip) * sun;
+    EMISSION = COLOR.rgb * (.039 + .064 * tip);
     NORMAL = (VIEW_MATRIX * vec4(.0,1.,.0,.0)).xyz;
     ROUGHNESS = 1.0;
     SPECULAR = 0.0;

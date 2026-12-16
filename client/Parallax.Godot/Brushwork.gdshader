@@ -6,6 +6,7 @@ uniform bool glass = false;
 uniform bool wheels = false;
 uniform bool field_detail = false;
 uniform bool road = false;
+uniform bool launch = false;
 uniform bool night = false;
 uniform float waterline = -512.;
 varying vec3 local;
@@ -78,6 +79,20 @@ void fragment() {
             ROUGHNESS = wheels ? .89 : .39 + .26 * rain + .15 * dirt;
             SPECULAR = wheels ? .13 : .31;
             NORMAL = normalize(NORMAL + vec3(grit - .5, wear - .5, fine - .5) * detail * (wheels ? .084 : .032));
+        }
+    }
+    if (launch && field_detail && !glass) {
+        float line = 1. - smoothstep(.065,.32,abs(local.y - .045));
+        float foot = 1. - smoothstep(.82,1.42,local.y);
+        float inner = (1. - smoothstep(.8,1.36,abs(local.z))) * smoothstep(.77,.96,local.y);
+        float shade = smoothstep(-3.83,-3.33,local.x) * (1. - smoothstep(-1.15,-.84,local.x));
+        shade *= inner * (1. - smoothstep(2.13,2.35,local.y));
+        ALBEDO *= (1. - .43 * shade) * (1. - .16 * line - .052 * foot);
+        ROUGHNESS = mix(ROUGHNESS, .16, line);
+        if (local.y > 2.33 && local.y < 2.57 && local.x < -1.17) {
+            float seam = smoothstep(.87, .99, abs(sin(local.z * 9.1)));
+            ALBEDO *= .92 - .14 * seam;
+            ROUGHNESS = .92;
         }
     }
     if (waterline > -500. && CAMERA_POSITION_WORLD.y >= waterline) {

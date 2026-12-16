@@ -1,5 +1,7 @@
 shader_type spatial;
 render_mode diffuse_burley, specular_schlick_ggx;
+#include "res://Soil.gdshaderinc"
+
 uniform sampler2D grain : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform float road_z;
 varying vec3 world;
@@ -39,9 +41,10 @@ void fragment(){
     base = mix(base,stone * .78,cliff*smoothstep(2.5,4.,r));
     float snow = smoothstep(400.,510.,world.y+(patch-.5)*192.-incline*137.);
     float cloud_shade = smoothstep(.275,.74,texture(grain, p*.00067+.52).r);
+    vec3 bump = vec3(detail-.5,.0,dust-.5)*.19;
+    scatter_soil(p, length(VERTEX), verge * (1. - cliff), .0, base, bump);
     ALBEDO = mix(base, vec3(.80,.86,.91), snow) * mix(.74,1.,cloud_shade);
     ROUGHNESS = mix(.81,.98,verge);
     SPECULAR = .046;
-    vec3 bump = vec3(detail-.5,.0,dust-.5)*.28;
     NORMAL = normalize(NORMAL+(VIEW_MATRIX*vec4(bump,0.0)).xyz);
 }

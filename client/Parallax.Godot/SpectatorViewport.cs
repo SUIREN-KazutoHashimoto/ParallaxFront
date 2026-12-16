@@ -90,9 +90,10 @@ internal abstract partial class SpectatorViewport : Control
     public void Skim() { Rig.Skim(); DrawScene(); }
     public bool CameraKey(InputEventKey key, Action<string> notify)
     {
-        if (key.ShiftPressed && !key.CtrlPressed && key.Keycode is Key.R or Key.Home)
+        if (key.ShiftPressed && !key.CtrlPressed && key.Keycode is Key.R or Key.Home or Key.G)
         {
             if (key.Keycode == Key.Home) Rig.Transition(Rig.Overview);
+            else if (key.Keycode == Key.G) Rig.Transition(() => { Rig.Free(); Rig.Skim(); });
             else Approach();
             DrawScene();
             return true;

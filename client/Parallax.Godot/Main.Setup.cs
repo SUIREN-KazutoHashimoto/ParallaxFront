@@ -96,8 +96,7 @@ public partial class Main
             Paint(followButton, mode == CameraMode.Follow);
             lastMode = mode;
         }
-        var h = board.Rig.Height;
-        cameraReadout.Text = $"HDG {board.Rig.Heading:000}°   AGL {h:0.0} m";
+        cameraReadout.Text = $"HDG {board.Rig.Heading:000}°   AGL {board.Rig.Clearance} m";
         if (expanded)
             compactStatus.Text = $"{phase.Text}   /   T{Active.Tick:000}     A {frame.Scores.A}   –   {frame.Scores.B} B       {cameraReadout.Text}";
     }
@@ -196,10 +195,15 @@ public partial class Main
         var footer = setupFooter = Card(root, 24, 714, 1040, 162, Surface, Line);
         Text(footer, "勝利条件", 30, 18, 300, 32, 17, Mint, Bold);
         goal = Text(footer, "", 30, 57, 570, 38, 21, White, Bold);
-        Button(footer, "広域マップ   →", 605, 38, 170, 52, () => Guard(EnterFields), 17,
+        Button(footer, "広域マップ   →", 605, 21, 170, 52, () => Guard(EnterFields), 17,
             tooltip: "陸と海を生成して観戦する");
-        Text(footer, "開始後は自動で進行します。個体視点に切り替えると、駒が受け取った情報を確認できます。",
-            30, 106, 770, 32, 15, Muted);
+        Button(footer, "体験飛行", 605, 88, 170, 52, () => Guard(() =>
+        {
+            EnterFields();
+            fieldDesk!.StartFlight();
+        }), 17, tooltip: "島々を巡る24秒間の観戦です。移動・見回しで自由に操作できます。試合は保存しません");
+        Text(footer, "開始後は自動進行。個体視点で受け取った情報を確認できます。",
+            30, 106, 564, 32, 15, Muted);
         Rect(footer, 800, 23, 1, 116, Line);
         Text(footer, "地上", 832, 26, 58, 30, 15, Muted, Bold);
         Text(footer, "X  0 – 40", 906, 26, 110, 30, 15, White, Mono);

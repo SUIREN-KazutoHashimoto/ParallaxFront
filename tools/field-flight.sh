@@ -12,11 +12,14 @@ dotnet build "$client/Parallax.Godot.csproj" -c Debug
 "$godot_bin" --path "$client" --headless --import
 "$godot_bin" --path "$client" --audio-driver Dummy -- "$mode" "$out"
 test -s "$out/camera.json"
-if [[ "$mode" == "--field-stills" ]]; then exit; fi
+if [[ "$mode" == "--field-stills" ]]; then
+  python3 tools/check-flight.py "$out" --stills --out "$out/verification.json"
+  exit
+fi
 test -s "$out/flight-0719.png"
 ffmpeg -nostdin -n -loglevel warning -framerate 30 -i "$out/flight-%04d.png" \
   -f s16le -ar 48000 -ac 2 -i "$out/stereo.pcm" \
   -vf 'crop=trunc(iw/2)*2:trunc(ih/2)*2' -c:v libx264 -crf 16 -pix_fmt yuv420p \
   -c:a aac -b:a 160k -af 'volume=9dB,afade=t=in:st=0:d=0.15,afade=t=out:st=23.6:d=0.4' \
   -movflags +faststart "$out/ParallaxFront-flight.mp4"
-ffprobe -v error -show_entries stream=width,height,nb_frames,duration,codec_name,sample_rate,channels "$out/ParallaxFront-flight.mp4"
+python3 tools/check-flight.py "$out" --out "$out/verification.json"
