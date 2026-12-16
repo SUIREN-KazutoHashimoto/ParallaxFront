@@ -1,0 +1,11 @@
+{
+  "profileVersion": 1,
+  "enabled": [
+    {
+      "id": "demo.twincape",
+      "version": "1.0.0"
+    }
+  ],
+  "scenario": "demo.twincape:twincape-rain",
+  "palette": "pf.base:standard"
+}

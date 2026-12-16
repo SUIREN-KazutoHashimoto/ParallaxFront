@@ -1,0 +1,34 @@
+{
+  "modApi": 1,
+  "id": "demo.twincape",
+  "version": "1.0.0",
+  "name": "Twin Cape",
+  "requires": [
+    {
+      "id": "pf.base",
+      "version": "1.0.0"
+    }
+  ],
+  "content": [
+    {
+      "id": "names-ja",
+      "kind": "locale",
+      "file": "locales/ja.json"
+    },
+    {
+      "kind": "scenario",
+      "id": "twincape-morning",
+      "file": "scenarios/twincape-morning.json"
+    },
+    {
+      "kind": "scenario",
+      "id": "twincape-sunset",
+      "file": "scenarios/twincape-sunset.json"
+    },
+    {
+      "kind": "scenario",
+      "id": "twincape-rain",
+      "file": "scenarios/twincape-rain.json"
+    }
+  ]
+}
