@@ -24,7 +24,7 @@ internal partial class FieldDesk
 
     private void PlannerOptions()
     {
-        var p = Modal("初期配置", "自動配置に使うのはこの端末の Ollama です。試合開始前に陣営ごとに依頼します。", 764, 632);
+        var p = Modal("初期配置・モデル設定", "この端末の Ollama を使います。作戦の回答方法は「作戦フェーズ」で指定できます。", 764, 632);
         var auto = Draft.Teams.Select(t => t.Placement == "localLlm").ToArray();
         controllers.Clear();
         for (int n = 0; n < Draft.Teams.Length; n++)
@@ -53,7 +53,7 @@ internal partial class FieldDesk
         modelPort.Text = local.Port.ToString();
         modelTimeout = Ui.Input(p, 574, 395, 158, 46);
         modelTimeout.Text = local.Seconds.ToString();
-        Text(p, "送信するのは陣営、駒、配置候補の ID だけです。固定済みの駒は対象に含めません。\nモデルは事前にインストールしてください。手動のみの設定では接続しません。",
+        Text(p, "配置時は駒と候補の ID、作戦時は自陣営の時刻・得点・方針と公開課題を送ります。\nローカルモデルを事前に用意してください。手動のみの設定では接続しません。",
             32, 454, 700, 68, 15, Muted);
         Button(p, "キャンセル", 32, 546, 232, 53, CloseDialog);
         acceptSettings = Button(p, "設定を適用", 439, 546, 293, 53, () => Guard(() =>
@@ -61,7 +61,7 @@ internal partial class FieldDesk
             if (!int.TryParse(modelPort.Text, out int port)) port = 0;
             if (!int.TryParse(modelTimeout.Text, out int seconds)) seconds = 0;
             var next = new LocalSettings(modelName.Text.Trim(), port, seconds);
-            if (auto.Contains(true))
+            if (auto.Contains(true) || FieldSession.RequiresPhaseModel(Draft))
             {
                 try { next.Validate(); }
                 catch (ValidationError) { Notify("ローカルモデル名・ポート 1–65535・待ち時間 1–600 秒を確認してください", true); return; }
@@ -79,14 +79,18 @@ internal partial class FieldDesk
 
     private void BeginPlacement()
     {
-        // All external work completes before FieldSession.Play. Never pass a transport to a replay.
-        if (PlacementRules.Requests(Draft).IsEmpty) { Launch(content); return; }
-        if (local.Model.Length == 0)
+        bool place = !PlacementRules.Requests(Draft).IsEmpty;
+        if (place || FieldSession.RequiresPhaseModel(Draft))
         {
-            if (!setup) Prepare(content);
-            PlannerOptions();
-            return;
+            try { local.Validate(); }
+            catch (ValidationError)
+            {
+                if (!setup) Prepare(content);
+                PlannerOptions();
+                return;
+            }
         }
+        if (!place) { Launch(content); return; }
         var p = Modal("初期配置を依頼中", "全陣営の結果を検証してから配置を確定します。", 650, 269);
         Text(p, $"127.0.0.1    /    {Short(local.Model, 23)}     最大 {local.Seconds} 秒 / 陣営", 31, 108, 586, 42, 17, White);
         Button(p, "中止して配置を保つ", 32, 180, 585, 53, CloseDialog);
@@ -114,7 +118,7 @@ internal partial class FieldDesk
         try
         {
             var accepted = task.GetAwaiter().GetResult();
-            Guard(() => Launch(accepted));
+            Guard(() => Launch(accepted, placed: true));
         }
         catch (OperationCanceledException) { Notify("自動配置を中止しました"); }
         catch (ValidationError e)
@@ -144,6 +148,7 @@ internal partial class FieldDesk
     public override void _ExitTree()
     {
         StopPlanning();
+        StopPhases();
         board.EndLook();
         GetWindow().FocusExited -= board.EndLook;
     }

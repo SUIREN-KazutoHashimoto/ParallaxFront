@@ -26,9 +26,10 @@ internal partial class FieldDesk
         BeginPlacement();
     }
 
-    private void Launch(FieldContent candidate)
+    private void Launch(FieldContent candidate, bool placed = false)
     {
-        var session = new FieldSession(candidate);
+        string? modelId = placed || FieldSession.RequiresPhaseModel(candidate.Draft) ? local.ModelId : null;
+        var session = new FieldSession(candidate, modelId: modelId);
         writer = new FieldRecording(library.Match(session.Id), session);
         saved = null;
         SwitchTo(session);
@@ -87,6 +88,12 @@ internal partial class FieldDesk
 
     private void Arrived()
     {
+        if (game.Status == Progress.PhasePending)
+        {
+            Refresh();
+            PromptPhase();
+            return;
+        }
         if (game.Result != null)
         {
             if (!game.IsReplay && writer != null) Guard(() =>
@@ -147,6 +154,7 @@ internal partial class FieldDesk
         "point" => "得点", "score" => "目標点に到達", "time" => "時間終了",
         "no-task" => "対応する課題を待機", "unreachable" => "行動領域外で待機",
         "not-ready" => "始動時刻を待機", "at-known" => "課題の位置に到着", "toward-known" => "受信した課題へ移動",
+        _ when code.StartsWith("policy-", StringComparison.Ordinal) => "方針   " + Resolution(code[7..]),
         _ => code
     };
 
@@ -161,7 +169,7 @@ internal partial class FieldDesk
         reason.Text = Describe(u.Reason) + "\n" + Short(u.TargetId ?? "—", 25);
         var known = u.Known.Where(n => n.Kind == "open" && (n.Task.Layer == u.Layer || n.Task.Layer == "any")).ToArray();
         string seen = string.Join("\n", known.Take(2).Select(n => $"{(n.Task.Kind == "bonus" ? "加点" : "通常")}  X {n.Task.X}   Z {n.Task.Z}    受信 {n.Due}"));
-        notices.Text = $"個体が認識中    {known.Length} 件\n" + (seen.Length == 0 ? "対象なし" : seen);
+        notices.Text = $"認識中  {known.Length} 件    /    {Policy(view.Teams.First(t => t.Id == u.Team).Policy)}\n" + (seen.Length == 0 ? "対象なし" : seen);
         var recent = view.History.TakeLast(history.Length).ToArray();
         for (int i = 0; i < history.Length; i++)
         {
@@ -191,8 +199,10 @@ internal partial class FieldDesk
         var p = Modal(result.Winner == null ? "引き分け" : $"{Short(result.Winner, 20)}   勝利",
             $"{Describe(result.Reason)}    /    tick {result.Tick}    /    {result.Tick * .1:0.0} 秒", 746, 510);
         Text(p, string.Join("\n", game.State.Teams.OrderByDescending(t => t.Score)
-            .Select((t, i) => $"{game.State.Teams.Count(o => o.Score > t.Score) + 1}     {Short(t.Id, 10)}    {t.Score} 点    {t.Policy}")),
-            34, 109, 676, 188, game.State.Teams.Length > 5 ? 14 : 19, White, Bold);
+            .Select((t, i) => $"{game.State.Teams.Count(o => o.Score > t.Score) + 1}     {Short(t.Id, 10)}    {t.Score} 点    {Policy(t.Policy)}")),
+            34, 106, 676, 194, game.State.Teams.Length > 5 ? 13 : 19, White, Bold);
+        if (game.Inputs.Count > 0)
+            showPolicies = Button(p, $"方針の履歴   {game.Inputs.Count} 回", 478, 301, 236, 46, () => PolicyHistory(), 15);
         Text(p, $"ID   {game.Id:N}", 34, 309, 680, 32, 16, Muted, Mono);
         Text(p, saved == null ? "保存できませんでした。保存先を確認して再試行してください" : "記録を照合しました",
             34, 348, 680, 36, 16, saved == null ? Red : Mint);

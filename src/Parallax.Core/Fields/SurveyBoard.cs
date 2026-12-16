@@ -20,10 +20,10 @@ public static class SurveyBoard
         return new Turn(scenario, initial, 0).Run();
     }
 
-    public static SurveyFrame Step(FieldScenario scenario, SurveyState before)
+    public static SurveyFrame Step(FieldScenario scenario, SurveyState before, ImmutableArray<SurveyPolicy> policies = default)
     {
         if (before.Result != null) throw new InvalidOperationException("Match already finished.");
-        return new Turn(scenario, before, before.Tick + 1).Run();
+        return new Turn(scenario, before, before.Tick + 1).Run(policies);
     }
 
     private sealed class Turn(FieldScenario scenario, SurveyState before, long tick)
@@ -38,8 +38,19 @@ public static class SurveyBoard
         private readonly List<SurveyEvent> events = [];
         private long sequence = before.NextSequence;
 
-        public SurveyFrame Run()
+        public SurveyFrame Run(ImmutableArray<SurveyPolicy> policies = default)
         {
+            // One complete batch is visible to every decision in this tick, including scoring.
+            if (!policies.IsDefaultOrEmpty)
+            {
+                foreach (var input in policies.OrderBy(p => p.TeamId, StringComparer.Ordinal))
+                {
+                    var previous = teams[input.TeamId];
+                    teams[previous.Id] = previous with { Policy = input.Policy };
+                    events.Add(new(tick, sequence++, "policy-" + input.Reason, TeamId: previous.Id,
+                        Before: previous.Policy, After: input.Policy));
+                }
+            }
             if (tick == 0) events.Add(new(tick, sequence++, "start"));
             foreach (var task in scenario.Tasks.Where(t => t.OpensAt == tick).OrderBy(t => t.Id, StringComparer.Ordinal))
                 Publish(task, "open");

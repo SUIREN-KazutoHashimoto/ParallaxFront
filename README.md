@@ -4,6 +4,7 @@
 
 - [配布版の起動と操作](distribution/README_JA.md)
 - [開発仕様と試験データ](handoff/00_START_HERE.md)
+- [作戦フェーズと途中復元の試験](docs/P3-validation.md)
 - [手動エディターと書き出しの試験](docs/P2-validation.md)
 - [広域マップとローカル配置の試験](docs/P1-validation.md)
 - [P0 の受入結果と再現方法](docs/P0-validation.md)
@@ -46,8 +47,8 @@ tools/flight-preview.sh artifacts/first-flight
 [公式の .NET 用エクスポートテンプレート](https://godotengine.org/download/archive/4.8-stable/) をエディターと同じ版で用意します。Linux x64 から両プラットフォーム用の自己完結版を作成し、展開して確認できます。
 
 ```bash
-python3 tools/package.py --stage P2 --out artifacts/dist
-python3 tools/check-package.py --stage P2 --out artifacts/dist
+python3 tools/package.py --stage P3 --out artifacts/dist
+python3 tools/check-package.py --stage P3 --out artifacts/dist
 ```
 
 Windows 版では PE 形式、アーキテクチャ、依存物、同梱データ、ZIP の整合性を検査します。Linux 版ではシステムの .NET SDK に依存せずにゲームを起動し、配布 CLI で受入試験を実行します。Windows 上での画面確認はこのスクリプトに含まれません。

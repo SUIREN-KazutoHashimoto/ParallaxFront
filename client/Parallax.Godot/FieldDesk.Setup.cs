@@ -207,16 +207,18 @@ internal partial class FieldDesk
             Notify("試合設定を適用しました");
         }));
         Text(body, "同着時    " + (Draft.ScoreRule.Simultaneous == "share" ? "各陣営に加点" : "陣営 ID の昇順で 1 陣営に加点"), 0, 326, 320, 32, 15, Muted);
-        Text(body, $"現地時刻    {Draft.Environment.Hour:00}:00     {Draft.Environment.Weather}", 0, 363, 320, 30, 15, Muted);
-        Text(body, $"データ    {Short(content.Lock.Scenario, 24)}", 0, 400, 320, 32, 15, Mint);
-        placementSettings = Button(body, "", 0, 458, 320, 53, PlannerOptions, 16);
+        string weather = Draft.Environment.Weather switch { "rain" => "雨", "haze" => "かすみ", _ => "晴れ" };
+        Text(body, $"現地時刻    {Draft.Environment.Hour:00}:00     {weather}", 0, 363, 320, 30, 15, Muted);
+        phaseSettings = Button(body, "", 0, 405, 320, 46, PhaseOptions, 16);
+        placementSettings = Button(body, "", 0, 462, 320, 46, PlannerOptions, 16);
         RefreshPlacement();
     }
 
     private void RefreshPlacement()
     {
         int total = Draft.Teams.Count(t => t.Placement == "localLlm");
-        placementSettings.Text = total > 0 ? $"初期配置    LLM  {total} 陣営   →" : "初期配置    手動   /   LLM 設定  →";
+        placementSettings.Text = total > 0 ? $"初期配置    LLM  {total} 陣営   →" : "初期配置・モデル設定   →";
+        phaseSettings.Text = Draft.PhaseTimesSeconds.IsEmpty ? "作戦フェーズ    無効   →" : $"作戦フェーズ    予定 {Draft.PhaseTimesSeconds.Length} 回   →";
     }
 
     private void RefreshSetup()

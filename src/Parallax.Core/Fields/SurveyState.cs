@@ -14,3 +14,4 @@ public sealed record SurveyEvent(long Tick, long Sequence, string Reason, string
     string? TeamId = null, string? TaskId = null, string? NoticeId = null, string? Before = null,
     string? After = null, int Points = 0);
 public sealed record SurveyFrame(SurveyState State, ImmutableArray<SurveyEvent> Events);
+public sealed record SurveyPolicy(string TeamId, string Policy, string Reason);

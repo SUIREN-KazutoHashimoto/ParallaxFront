@@ -15,6 +15,8 @@ public sealed partial record LocalSettings(string Model, int Port = 11434, int S
         RegexOptions.CultureInvariant)]
     private static partial Regex LocalName();
 
+    // Identify the configured model across recordings without copying the local alias or endpoint.
+    public string ModelId => JsonData.Digest(Encoding.UTF8.GetBytes(Model));
     public TimeSpan Timeout => TimeSpan.FromSeconds(Seconds);
 
     public void Validate()

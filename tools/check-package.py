@@ -199,6 +199,10 @@ def smoke_linux(app, logs):
     run("planning", sys.executable, "-B", ROOT / "tools/accept-planning.py", "--cli", cli, "--out", planning)
     placement = json.loads((planning / "report.json").read_bytes())
     require(placement["passed"] and placement["afterAcceptanceCalls"] == 0, "Planning boundary check failed")
+    phases = logs / "accept-phases"
+    run("phases", sys.executable, "-B", ROOT / "tools/accept-phases.py", "--cli", cli, "--out", phases)
+    policy = json.loads((phases / "report.json").read_bytes())
+    require(policy["passed"] and all(c.get("replayCalls", 0) == 0 for c in policy["checks"]), "Phase replay check failed")
     # The oracle suite supplies external inputs. Check shipping defaults and the SDK example too.
     for profile, options in (("boundary", ()), ("late-bell", ("--root", app / "sdk/mods",
                                                               "--profile", app / "sdk/profiles/late-bell.json"))):
@@ -210,6 +214,7 @@ def smoke_linux(app, logs):
     require(original == {p: digest(app / p) for p in files(app)}, "Installed files changed while running")
     return {"headlessStartup": True, "build": build.group(1), "startupWarnings": startup.count("WARNING:"),
             "verifiedStates": report["totalStates"], "surveyStates": survey["totalStates"],
+            "phaseChecks": len(policy["checks"]), "phaseStates": sum(c.get("states", 0) for c in policy["checks"]),
             "editorCommands": len(manual["commands"]), "planningChecks": len(placement["checks"]),
             "installedFilesUnchanged": True}
 

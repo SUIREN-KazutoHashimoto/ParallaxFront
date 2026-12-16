@@ -90,27 +90,18 @@ internal partial class FieldDesk
         var tie = Option(body, 97, 250, 223, 41, ["各陣営に加点", "陣営 ID 順で 1 陣営"], rule.Simultaneous == "first" ? 1 : 0);
         Text(body, "作戦時刻   /   空欄で無効", 0, 310, 320, 29, 14, Muted, Bold);
         timing = Ui.Input(body, 0, 346, 320, 43);
-        timing.MaxLength = 18000;
+        timing.MaxLength = 22000;
         timing.PlaceholderText = "例   5, 10, 15";
         timing.Text = string.Join(", ", Editing.PhaseTimesSeconds);
         updateRules = Button(body, "条件と環境を適用", 0, 422, 320, 51, () => Change(() =>
         {
-            var times = new List<int>();
-            if (!string.IsNullOrWhiteSpace(timing.Text))
-            {
-                foreach (string text in timing.Text.Split([',', '，', '、']))
-                {
-                    if (!int.TryParse(text.Trim(), out int sec)) throw new ValidationError("INPUT", "作戦時刻は秒数をカンマで区切ってください");
-                    times.Add(sec);
-                }
-            }
             work!.Apply("条件", Editing with
             {
                 ScoreRule = new(Value("regular", 1, 1000), Value("bonus", 1, 1000), Value("limit", 1, 100000),
                     tie.Selected == 0 ? "share" : "first"),
                 TimeLimitSeconds = Value("duration", 1, 3600),
                 Environment = new Lighting(Value("hour", 0, 23), Climates[weather.Selected]),
-                PhaseTimesSeconds = [.. times]
+                PhaseTimesSeconds = ParseTimes(timing.Text)
             });
         }), 16);
     }

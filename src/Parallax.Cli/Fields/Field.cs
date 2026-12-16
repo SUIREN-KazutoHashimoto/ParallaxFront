@@ -20,7 +20,8 @@ internal static partial class Program
         "field validate <scenario.json>",
         "field mods validate [--root <mods> | --user <user directory>] [--profile <profile>] [--lock <new file>]",
         "field place [generation options | --scenario <file> | --profile <profile>] --auto A,B --model NAME [--port 11434] [--timeout 60] --out <new.json>",
-        "field run [generation options | --scenario <file> | --draft <file> | --profile <profile>] [--user <user directory> | --root <all mods>] [--auto A,B|none --model NAME --port N --timeout S] [--trace <new file>] [--out <new folder>]",
+        "field run [generation options | --scenario <file> | --draft <file> | --profile <profile>] [--user <user directory> | --root <all mods>] [--auto A,B|none] [--model NAME --port N --timeout S] [--trace <new file>] [--out <new folder>]",
+        "field run is unattended. Set scheduled phases to keep or localLlm. --auto controls placement only. --model is required for local inference.",
         "field replay <recording> --verify [--trace <new file>]",
         "generation options: --preset ground|sea|integrated --width 12..128 --depth 12..128 --land 0..100 --relief 2..24 --seed N --match-seed N --count 1..256"
     ];
@@ -111,10 +112,9 @@ internal static partial class Program
     private static LocalSettings ModelOptions(Dictionary<string, string> opts) =>
         new(opts.GetValueOrDefault("--model") ?? "", Number(opts, "--port", 11434), Number(opts, "--timeout", 60));
 
-    private static FieldContent PlaceField(Dictionary<string, string> opts, out int placementCalls)
+    private static FieldContent PlaceField(Dictionary<string, string> opts, FieldContent content, out int placementCalls)
     {
         placementCalls = 0;
-        var content = ReadField(opts);
         if (opts.TryGetValue("--auto", out var teams))
         {
             var ids = teams == "none" ? [] : teams.Split(',');
@@ -137,7 +137,7 @@ internal static partial class Program
     {
         if (!opts.TryGetValue("--out", out var file)) throw new ValidationError("USAGE", "Specify --out.");
         OutputFiles.RequireUnused(file);
-        var content = PlaceField(opts, out int calls);
+        var content = PlaceField(opts, ReadField(opts), out int calls);
         // The saved layout is ready for offline play without asking the model again.
         var s = content.Draft with { Teams = [.. content.Draft.Teams.Select(t => t with { Placement = "manual" })] };
         FieldLibrary.WriteNew(file, s);
@@ -148,24 +148,43 @@ internal static partial class Program
     {
         if (opts.TryGetValue("--out", out var folder)) OutputFiles.RequireUnused(folder);
         if (opts.TryGetValue("--trace", out var tracePath)) OutputFiles.RequireUnused(tracePath);
-        var content = PlaceField(opts, out int placementCalls);
-        var session = new FieldSession(content);
+        var source = ReadField(opts);
+        // Reject an unattended manual wait or missing phase model before contacting the placement provider.
+        FieldSession.ValidateUnattended(source.Draft);
+        var settings = FieldSession.RequiresPhaseModel(source.Draft) ? ModelOptions(opts) : null;
+        using var chat = settings == null ? null : new OllamaChat(settings);
+        var content = PlaceField(opts, source, out int placementCalls);
+        string? modelId = settings?.ModelId ?? (placementCalls > 0 ? ModelOptions(opts).ModelId : null);
+        var session = new FieldSession(content, modelId: modelId);
         string output = opts.GetValueOrDefault("--out") ?? Path.Combine(Product.UserDirectory, "fields", session.Id.ToString("N"));
         OutputFiles.RequireUnused(output);
         using var trace = TraceFile(opts);
         var store = new FieldRecording(output, session);
         Capture(trace, session.State);
-        if (trace != null) session.Committed += f => Capture(trace, f.State);
-        session.Finish();
+        if (trace != null)
+        {
+            var boundaries = session.Scenario.PhaseTimesSeconds.Select(t => (long)t * FieldScenario.TickHz).ToHashSet();
+            session.Committed += f =>
+            {
+                Capture(trace, f.State);
+                // A reader can inspect the completed tick during a real-time wait for local inference.
+                if (boundaries.Contains(f.State.Tick)) trace.Flush();
+            };
+        }
+        session.FinishAsync(chat, settings?.Timeout ?? TimeSpan.Zero).GetAwaiter().GetResult();
         store.Commit();
-        return new { build = Product.Build, matchId = session.Id, session.Scenario.ScenarioId, session.Result, session.State.Teams, placementCalls, recording = output };
+        return new
+        {
+            build = Product.Build, matchId = session.Id, session.Scenario.ScenarioId, session.Result, session.State.Teams,
+            placementCalls, phaseCalls = chat?.Calls ?? 0, phases = session.Inputs.Count, recording = output
+        };
     }
 
     private static FileStream? TraceFile(Dictionary<string, string> opts)
     {
         if (!opts.TryGetValue("--trace", out var path)) return null;
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
-        return new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        return new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read);
     }
 
     private static void Capture(FileStream? stream, SurveyState state)
@@ -189,6 +208,10 @@ internal static partial class Program
                 Capture(trace, replay.State);
             }
         }
-        return new { verified = true, matchId = session.Id, states = session.Tick + 1, session.Result, session.State.Teams };
+        return new
+        {
+            verified = true, matchId = session.Id, states = session.Tick + 1, session.Result, session.State.Teams,
+            phases = session.Inputs.Count
+        };
     }
 }

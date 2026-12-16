@@ -92,13 +92,15 @@ def valid_position(scenario, unit):
 
 def verify_trace(record, trace, scenario, result):
     initial, header = read(record / "initial.json"), read(record / "match.json")
-    check(header["formatVersion"] == 2 and header["ruleset"] == "survey-v1", "Wrong recording format")
+    check(header["formatVersion"] == 3 and header["ruleset"] == "survey-v1", "Wrong recording format")
     check(initial["scenario"] == scenario, "The CLI regenerated or changed the saved grid")
     check(header["matchId"] == result["matchId"], "Wrong match ID")
     files = {p.relative_to(record).as_posix(): digest(p) for p in record.rglob("*")
              if p.is_file() and p != record / "match.json"}
     check(header["files"] == files, "Recording files and header hashes differ")
     check((record / "inputs.ndjson").stat().st_size == 0, "Unexpected match input")
+    points = {int(p.stem): read(p) for p in (record / "snapshots").glob("*.json")}
+    check(0 in points and len(points) > 1, "Missing persisted checkpoints")
     final = result["result"]["tick"]
     preset = scenario["generation"]["preset"]
     unit_ids = sorted(u["id"] for u in scenario["roster"])
@@ -110,6 +112,12 @@ def verify_trace(record, trace, scenario, result):
             state = row["state"]
             check(state["tick"] == row["tick"] == tick, f"Non-contiguous trace at tick {tick}")
             check(sha256(compact(state)).hexdigest() == row["sha256"], f"Bad state hash at tick {tick}")
+            if tick in points:
+                point = points[tick]
+                check(point["state"] == state, f"Snapshot differs from live state at tick {tick}")
+                check(point["inputCursor"] == 0 and point["nextPhaseIndex"] == 0, "Unexpected phase cursor")
+                check(point["terrainSeed"] == scenario["generation"]["seed"]
+                      and point["matchSeed"] == scenario["matchSeed"], "Lost seeds")
             if tick == 0:
                 check(state == initial["state"], "Initial state and tick 0 differ")
             check(state["result"] == (result["result"] if tick == final else None), f"Wrong result at tick {tick}")

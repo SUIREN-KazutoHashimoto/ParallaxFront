@@ -159,6 +159,7 @@ internal partial class FieldDesk : Control
     private void Prepare(FieldContent candidate, bool reset = false)
     {
         var preview = new FieldSession(candidate);
+        StopPhases();
         EndEditor();
         if (expanded) Expand(false);
         if (dialog != null) CloseDialog();
@@ -236,7 +237,7 @@ internal partial class FieldDesk : Control
                 "OVERLAP" => "別の駒がいます。位置を変えてください",
                 "INPUT" => e.Message,
                 "CONTENT_CHANGED" => "作成元のパックが更新されています。元の版とデータを確認してください",
-                "PHASE_TIME" => "作戦時刻は正の整数を小さい順に指定してください",
+                "PHASE_TIME" => "作戦時刻は制限時間内の正の整数を小さい順に指定してください",
                 "ID" => "ID は英字で始まる英数字・ハイフン・下線で入力してください",
                 "DUP_ID" => "この ID はすでに使われています",
                 _ => $"{e.Code}   {Short(e.PackId ?? "", 20)}  {Short(e.File ?? "", 27)}   {Short(e.JsonPath ?? "", 22)}  設定を確認してください"
@@ -251,6 +252,7 @@ internal partial class FieldDesk : Control
     public override void _Process(double delta)
     {
         if (toast.Visible && (messageTime -= delta) < 0) toast.Visible = false;
+        if (game?.Status == Progress.PhasePending) { ReadPhase(); return; }
         ReadPlacement();
         if (manualClock || game?.Status != Progress.Running) return;
         long previous = game.Tick;
@@ -264,7 +266,7 @@ internal partial class FieldDesk : Control
     {
         if (input is not InputEventKey { Pressed: true, Echo: false } pressed) return;
         var key = pressed.Keycode;
-        if (dialog != null) { if (key == Key.Escape) CloseDialog(); return; }
+        if (dialog != null) { if (key == Key.Escape && game.Status != Progress.PhasePending) CloseDialog(); return; }
         if (GetViewport().GuiGetFocusOwner() is LineEdit)
         {
             if (key == Key.Escape) GetViewport().GuiReleaseFocus();

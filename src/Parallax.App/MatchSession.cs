@@ -2,7 +2,7 @@ using Parallax.Core;
 
 namespace Parallax.App;
 
-public enum Progress { Ready, Running, Paused, Finished }
+public enum Progress { Ready, Running, Paused, Finished, PhasePending }
 
 /// <summary>Both front ends use the same step path. A P0 replay can retain every committed frame.</summary>
 public sealed class MatchSession

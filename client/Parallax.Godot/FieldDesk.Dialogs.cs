@@ -8,7 +8,7 @@ namespace Parallax.Client;
 
 internal partial class FieldDesk
 {
-    private Panel Modal(string name, string context, int w, int h)
+    private Panel Modal(string name, string context, int w, int h, bool exclusive = false)
     {
         if (dialog != null) CloseDialog();
         GetViewport().GuiReleaseFocus();
@@ -16,11 +16,11 @@ internal partial class FieldDesk
         board.EndLook();
         board.BlockInput = true;
         dialog = Add(this, new Control { MouseFilter = MouseFilterEnum.Stop }, 0, 0, 1440, 900);
-        Rect(dialog, 0, 0, 1440, 900, new("080d0baf"));
+        Rect(dialog, 0, 0, 1440, 900, exclusive ? Ink : new("080d0baf"));
         var p = Card(dialog, (1440 - w) / 2, (900 - h) / 2, w, h, Surface, Line, 10);
         Text(p, name, 30, 17, w - 123, 44, 24, Mint, Bold);
         Text(p, context, 30, 63, w - 59, 35, 16, Muted);
-        Button(p, "閉じる", w - 107, 18, 87, 40, CloseDialog, 14);
+        if (!exclusive) Button(p, "閉じる", w - 107, 18, 87, 40, CloseDialog, 14);
         return p;
     }
 
