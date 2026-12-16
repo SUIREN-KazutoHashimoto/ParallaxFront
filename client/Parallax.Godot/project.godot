@@ -24,6 +24,10 @@ window/stretch/aspect="expand"
 
 project/assembly_name="Parallax.Godot"
 
+[gui]
+
+theme/custom="res://Tooltips.tres"
+
 [rendering]
 
 renderer/rendering_method="gl_compatibility"

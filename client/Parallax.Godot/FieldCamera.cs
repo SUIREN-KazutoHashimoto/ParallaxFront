@@ -19,7 +19,7 @@ internal sealed class FieldCamera(Camera3D lens)
     private Controls previousControls;
     private long? previousFrame;
     private bool previousFrameStalled;
-    private readonly record struct View(Vector3 Position, float Yaw, float Pitch, float Fov);
+    private readonly record struct View(Vector3 Position, float Yaw, float Pitch, float Fov, float? SurfaceHeight);
     private sealed record Glide(View From, View To, float Duration, float Ratio, bool OverWater, CameraMode EndMode)
     {
         internal float Elapsed;
@@ -154,7 +154,16 @@ internal sealed class FieldCamera(Camera3D lens)
     private View Capture()
     {
         var dir = -lens.Basis.Z;
-        return new(eye, Mathf.Atan2(dir.X, -dir.Z), Mathf.Asin(Mathf.Clamp(dir.Y, -1, 1)), lens.Fov);
+        return new(eye, Mathf.Atan2(dir.X, -dir.Z), Mathf.Asin(Mathf.Clamp(dir.Y, -1, 1)), lens.Fov,
+            Mode == CameraMode.Surface ? Height : null);
+    }
+
+    private void Place(View view, CameraMode mode)
+    {
+        Mode = mode;
+        (eye, yaw, pitch, lens.Fov, _) = view;
+        if (view.SurfaceHeight is float h) clearance = Mathf.Max(.45f, h);
+        Apply();
     }
 
     public void Transition(Action destination)
@@ -168,7 +177,7 @@ internal sealed class FieldCamera(Camera3D lens)
     {
         Free();
         SuspendInput();
-        (eye, yaw, pitch, lens.Fov) = here;
+        (eye, yaw, pitch, lens.Fov, _) = here;
         float sea = islands?.Sea ?? float.MinValue;
         bool above = eye.Y >= sea && saved.Position.Y >= sea;
         float Room(Vector3 p) => 12 + Mathf.Max(0, p.Y - Mathf.Max(height(p.X, p.Z), above ? sea : float.MinValue));
@@ -189,12 +198,12 @@ internal sealed class FieldCamera(Camera3D lens)
             return $"視点 {number} を保存しました";
         }
         if (!views.TryGetValue(number, out var saved)) return $"Ctrl + {number} で現在の視点を保存できます";
-        if (glide) FlyBetween(here, saved, CameraMode.Free);
+        var mode = saved.SurfaceHeight.HasValue ? CameraMode.Surface : CameraMode.Free;
+        if (glide) FlyBetween(here, saved, mode);
         else
         {
             Free();
-            (eye, yaw, pitch, lens.Fov) = saved;
-            Apply();
+            Place(saved, mode);
         }
         return "";
     }
@@ -208,9 +217,7 @@ internal sealed class FieldCamera(Camera3D lens)
         if (trip.Elapsed >= trip.Duration)
         {
             path = null;
-            Mode = trip.EndMode;
-            (eye, yaw, pitch, lens.Fov) = trip.To;
-            Apply();
+            Place(trip.To, trip.EndMode);
             return true;
         }
         float t = Mathf.SmoothStep(0, trip.Duration, trip.Elapsed);
@@ -239,7 +246,7 @@ internal sealed class FieldCamera(Camera3D lens)
         Track(position);
     }
 
-    public void Visit(Vector3 position, string layer, bool follow)
+    public void Visit(Transform3D body, string layer, bool follow)
     {
         path = null;
         inputVelocity = default;
@@ -250,7 +257,19 @@ internal sealed class FieldCamera(Camera3D lens)
         distance = layer switch { "air" or "surface" => 16f, "underwater" => 6.4f, _ => 10.5f };
         yaw = 1.00f;
         pitch = layer switch { "air" => -.32f, "underwater" => -.035f, "surface" => -.19f, _ => -.11f };
-        var anchor = position + Vector3.Up * followLift;
+        var anchor = body.Origin + Vector3.Up * followLift;
+        if (layer == "ground")
+        {
+            var offset = GroundCameraOffset(body);
+            yaw = Mathf.Atan2(-offset.X, offset.Z);
+            if (!follow)
+            {
+                distance = (offset - Vector3.Up * followLift).Length();
+                pitch = Mathf.Asin((followLift - offset.Y) / distance);
+            }
+            Frame(anchor);
+            return;
+        }
         // A shoreline can rise behind the camera. Prefer a clear view of the selected actor.
         for (int turn = 0; turn < 8; turn++)
         {
@@ -259,6 +278,49 @@ internal sealed class FieldCamera(Camera3D lens)
             yaw += Mathf.Pi / 4;
         }
         Frame(anchor);
+    }
+
+    // Choose the initial angle only. Skimming, dragging and recalling a saved camera
+    // never search for a new angle or read the positions of other actors.
+    private Vector3 GroundCameraOffset(Transform3D body)
+    {
+        var front = body.Basis.X with { Y = 0 };
+        front = front.Normalized();
+        var center = body.Origin;
+        float best = float.PositiveInfinity;
+        Vector3 result = default;
+        // Keep the camera near the open lanes. Most trees and buildings occupy the lots
+        // between them. Check the relief all the way down to a tyre-height composition.
+        const float spacing = Archipelago.Spacing;
+        static float ToLane(float x) => Mathf.Abs(x - Mathf.Round(x / spacing) * spacing);
+        for (int n = 0; n < 32; n++)
+        {
+            var direction = front.Rotated(Vector3.Up, n * Mathf.Tau / 32);
+            for (int ring = 0; ring < 2; ring++)
+            {
+                var offset = direction * (ring == 0 ? 8.35f : 6.65f);
+                var point = center + offset;
+                float bed = islands!.Height(point.X, point.Z, out var slope);
+                float rise = Mathf.Max(bed, islands.Sea) - center.Y;
+                float cost = 1.3f * Mathf.Abs(rise) + slope.Length() + .24f * ring +
+                    2.5f * Mathf.Abs(.79f - front.Dot(direction)) + (bed < islands.Sea ? 2 : 0);
+                if (cost >= best) continue;
+                float bump = 0, lane = 0;
+                for (int i = 1; i <= 16; i++)
+                {
+                    float t = i / 16f;
+                    var p = center + offset * t;
+                    float floor = Mathf.Max(height(p.X, p.Z), islands.Sea);
+                    bump = Mathf.Max(bump, floor - (center.Y + t * rise));
+                    lane = Mathf.Max(lane, Mathf.Min(ToLane(p.X), ToLane(p.Z)));
+                }
+                cost += 18 * Mathf.Max(0, bump - .08f) + .85f * Mathf.Max(0, lane - 1.8f);
+                if (cost >= best) continue;
+                best = cost;
+                result = offset + Vector3.Up * (rise + 1.9f);
+            }
+        }
+        return result;
     }
 
     public void Track(Vector3 position)

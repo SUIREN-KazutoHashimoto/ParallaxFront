@@ -50,6 +50,9 @@ public partial class Main
             if (DisplayServer.GetName() == "headless") throw new InvalidOperationException("Use a graphical display for --check-ui.");
             GetWindow().Size = new(1280, 800);
             GetWindow().Position = new(38, 82);
+            var tooltipFont = root.GetThemeFont("font", "TooltipLabel");
+            Require(tooltipFont == GD.Load<Font>("res://fonts/NotoSansJP-Subset-Regular.otf") &&
+                "標準 → 高精細 → 軽量".All(c => tooltipFont.HasChar(c)), "Tooltip font covers Japanese and arrows");
             Require(editing && setupPanel.Visible && board.VisibleIds.Length == 2, "Standard configuration");
             await Capture("setup");
             Expand(true, true);

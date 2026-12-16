@@ -30,6 +30,8 @@ internal partial class FieldDesk
         board.Zoom(1);
         check(Mathf.Abs(rig.Height - .45f) < .003f && rig.Clearance == "0.45", "Skim shows the exact lower limit");
         await shot("field-low");
+        board.CheckLowView("A1", check);
+        board.CheckGroundAngles(Draft, check);
         var mark = rig.Position;
         CameraInput(Key.Key5, true);
         toast.Visible = false;
@@ -43,8 +45,13 @@ internal partial class FieldDesk
         check(mark.DistanceTo(rig.Position) > 55 && error < .002f, "Maintain clearance across hills looking up");
         CameraInput(Key.G);
         check(rig.Mode == CameraMode.Free, "G releases ground lock");
+        CameraInput(Key.G);
         CameraInput(Key.Key5);
-        check(mark.DistanceTo(rig.Position) < .002f && game.Tick == 0, "Recall viewpoint, no clock movement");
+        check(mark.DistanceTo(rig.Position) < .002f && rig.Mode == CameraMode.Surface && game.Tick == 0,
+            "Recall the saved ground lock instead of the current eye height without moving the clock");
+        rig.Move(Vector3.Right, .1, false, false);
+        check(rig.Position.DistanceTo(mark) > .8f && Mathf.Abs(rig.Height - .45f) < .002f,
+            "Moving after instant recall follows the new ground at the stored clearance");
         Select("A4");
         board.Visit(true);
         check(board.Underwater, "Start a dive from follow camera");
@@ -63,6 +70,7 @@ internal partial class FieldDesk
         check(board.Underwater && rig.Height > .449f, "Free dive after releasing surface lock");
         CameraInput(Key.Key5);
         check(!board.Underwater, "Recall switches back to atmosphere");
+        CameraInput(Key.G);
         for (int i = 0; i < 46; i++) rig.Move(Vector3.Up, .1, true, false);
         rig.Look(new(0, 800));
         board.FreeCamera();
@@ -81,7 +89,12 @@ internal partial class FieldDesk
             steps++;
         }
         check(steps is > 240 and < 600 && closest >= .449f && rig.Position.DistanceTo(mark) < .002f &&
-            !rig.Gliding && game.Tick == 0, "Smooth descent reaches a saved low angle without crossing terrain or playing");
+            !rig.Gliding && rig.Mode == CameraMode.Surface && game.Tick == 0,
+            "Smooth descent returns to the saved low angle and ground lock without crossing terrain or playing");
+        rig.Move(Vector3.Left, .1, false, false);
+        check(rig.Position.DistanceTo(mark) > .8f && Mathf.Abs(rig.Height - .45f) < .002f,
+            "Moving after glide recall follows the new ground at the stored clearance");
+        CameraInput(Key.Key5);
         CameraInput(Key.Key6, glide: true);
         rig.AdvanceView(1.75);
         check(rig.Gliding && rig.Height > 1.65f && rig.Height < high.Y, "Ease into ascent");
@@ -395,6 +408,71 @@ internal partial class FieldDesk
 
 internal partial class FieldBoard
 {
+    internal void CheckGroundAngles(FieldScenario scenario, Action<bool, string> check)
+    {
+        // Exercise the same R, G, Q sequence from every ground stop, independently of
+        // the roster. Sample four headings for each stop, including shorelines.
+        var lens = new Camera3D();
+        scene.AddChild(lens);
+        try
+        {
+            var probe = new FieldCamera(lens);
+            probe.Setup(terrain, true);
+            var map = scenario.Map;
+            int attempts = 0, framed = 0, clear = 0;
+            for (int i = 0; i < map.Heights.Length; i++)
+            {
+                if (!scenario.Regions.Ground[i]) continue;
+                var origin = terrain.At(new(i % map.Width, map.Heights[i], i / map.Width));
+                for (int h = 0; h < 4; h++)
+                {
+                    attempts++;
+                    probe.Visit(new(new Basis(Vector3.Up, h * Mathf.Pi / 2), origin), "ground", false);
+                    probe.Skim();
+                    for (int j = 0; j < 2; j++) probe.Move(Vector3.Down, .1, false, false);
+                    var cabin = origin + Vector3.Up * 1.25f;
+                    if (lens.IsPositionInFrustum(cabin) && Mathf.Abs(probe.Height - .45f) < .003f) framed++;
+                    bool open = true;
+                    for (int j = 1; j < 32; j++)
+                    {
+                        var point = probe.Position.Lerp(cabin, j / 32f);
+                        if (point.Y <= Mathf.Max(terrain.Height(point.X, point.Z), terrain.Sea)) open = false;
+                    }
+                    if (open) clear++;
+                }
+            }
+            GD.Print($"Ground camera: {attempts} angles, {framed} framed, {clear} above terrain");
+            check(attempts > 0 && framed == attempts && clear == attempts,
+                "Each ground stop keeps the cabin in frame above the terrain at 45 cm for all four headings");
+        }
+        finally
+        {
+            lens.Free();
+        }
+    }
+
+    internal void CheckLowView(string id, Action<bool, string> check)
+    {
+        var body = Body(id);
+        // Check the actual tyre hubs, not the higher point used to aim the camera.
+        float gap = float.PositiveInfinity;
+        bool inView = true;
+        foreach (int end in new[] { -1, 1 })
+        foreach (int side in new[] { -1, 1 })
+        {
+            var hub = body * new Vector3(end * VehicleModels.HalfWheelbase, .43f, side * VehicleModels.HalfTrack);
+            inView &= camera.IsPositionInFrustum(hub);
+            for (int i = 0; i <= 80; i++)
+            {
+                var p = Rig.Position.Lerp(hub, i / 80f);
+                gap = Mathf.Min(gap, p.Y - Mathf.Max(terrain.Height(p.X, p.Z), terrain.Sea));
+            }
+        }
+        GD.Print($"Low camera: {Rig.Position}, {Rig.Heading:F2} deg, minimum relief gap {gap:F3} m");
+        check(gap > .06f && inView && camera.IsPositionInFrustum(body * new Vector3(0, 2.5f, 0)),
+            "Roof and all wheel hubs stay in frame above the bank at 45 cm");
+    }
+
     internal void CheckCameraLimits(FieldScenario original, Action<bool, string> check)
     {
         var probe = new Camera3D();

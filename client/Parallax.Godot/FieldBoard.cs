@@ -178,13 +178,13 @@ internal partial class FieldBoard : SpectatorViewport
     protected override void Approach()
     {
         if (selected != null && actors.TryGetValue(selected, out var actor) && actor.Model.Visible)
-            Rig.Transition(() => Rig.Visit(actor.Model.Position, actor.Layer, false));
+            Rig.Transition(() => Rig.Visit(actor.Model.Transform, actor.Layer, false));
     }
 
     public void Visit(bool follow)
     {
         if (selected == null || !actors.TryGetValue(selected, out var actor) || !actor.Model.Visible) return;
-        Rig.Visit(actor.Model.Position, actor.Layer, follow);
+        Rig.Visit(actor.Model.Transform, actor.Layer, follow);
         DrawScene();
     }
 

@@ -63,6 +63,8 @@ public partial class Main : Node
 
     public override void _Ready()
     {
+        // A clean editor import opens the project theme before font files are available.
+        ThemeDB.GetProjectTheme().SetFont("font", "TooltipLabel", GD.Load<Font>("res://fonts/NotoSansJP-Subset-Regular.otf"));
         Engine.MaxFps = 60;
         GetWindow().MinSize = new(960, 600);
         GetWindow().SizeChanged += FitScreen;

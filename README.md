@@ -21,7 +21,7 @@
 
 「広域マップ」で「統合」を選ぶと地上・海上・水中・空中の4層を観戦できます。初期選択の A1 に R で接近し、G で目線の高さに合わせ、Q で地表 45 cm まで下げてください。H で画面表示を隠し、Shift＋Home で上空へ、Shift＋G で足元へ、Shift＋R で選択した駒に向かって滑らかに移動できます。試合を停止したままでも操作できます。
 
-Page Up / Page Down で対象を選び、F で追従します。G で地表に沿う移動を解除すると、水面下にも潜れます。Ctrl＋5〜9 で視点を保存し、数字だけで復帰、Shift＋数字で滑らかに移動します。F2 は画質、M は音の切替です。
+Page Up / Page Down で対象を選び、F で追従します。G で地表に沿う移動を解除すると、水面下にも潜れます。Ctrl＋5〜9 で視点を保存し、数字だけで復帰、Shift＋数字で滑らかに移動します。地表に沿って移動していた視点なら、元の高さを保ったまま再び走れます。F2 は画質、M は音の切替です。
 
 広域マップのリプレイでは、T を押して再生位置を整数で指定できます。双岬湾で 953 を入力し、B3 を選んで F で追従してから右矢印を1回押すと、決勝点の瞬間を見直せます。
 
@@ -62,8 +62,8 @@ tools/field-flight.sh artifacts/first-islands
 [公式の .NET 用エクスポートテンプレート](https://godotengine.org/download/archive/4.8-stable/) をエディターと同じ版で用意します。Linux x64 から両プラットフォーム用の自己完結版を作成し、展開して確認できます。
 
 ```bash
-python3 tools/package.py --stage P4-r3 --out artifacts/dist
-python3 tools/check-package.py --stage P4-r3 --out artifacts/dist
+python3 tools/package.py --stage P4-r4 --out artifacts/dist
+python3 tools/check-package.py --stage P4-r4 --out artifacts/dist
 ```
 
 Windows 版では PE 形式、アーキテクチャ、依存物、同梱データ、ZIP の整合性を検査します。Linux 版ではシステムの .NET SDK に依存せずにゲームを起動し、配布 CLI で受入試験を実行します。Windows 上での画面確認はこのスクリプトに含まれません。Wine での配布物間の検証、地形条件を変えた試合と画質別の計測は、[観戦版の検証記録](docs/P4-validation.md) に手順があります。
