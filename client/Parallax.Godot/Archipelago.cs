@@ -56,6 +56,7 @@ internal sealed class Archipelago(FieldScenario s)
         water = new(ocean, Grain, Sea, sea: true, rain: Raining);
         islands.SetShaderParameter("sea_level", Sea);
         ocean.SetShaderParameter("sea_level", Sea);
+        relief.BindCoast(ocean, Sea, Width, Depth);
         Illuminate(parent, sky, islands, ocean);
         relief.Build(parent, ground, water, Sea);
         if (Raining) AddRain(parent);
@@ -319,6 +320,25 @@ internal sealed class Archipelago(FieldScenario s)
             slope = u > v ? new((middle - start) / dx, (end - middle) / dz)
                 : new((end - middle) / dx, (middle - start) / dz);
             return start * (1 - Math.Max(u, v)) + middle * Math.Abs(u - v) + end * Math.Min(u, v);
+        }
+
+        // A regular four-metre sample of the rendered relief, including the shelf offshore.
+        // It is static for the life of this map, so water never needs a second camera or
+        // access to any vehicles, even those outside the observer's current perspective.
+        public void BindCoast(ShaderMaterial ocean, float sea, float width, float depth)
+        {
+            const int pitch = 4, margin = 128;
+            int w = ((int)width + 2 * margin) / pitch + 1, h = ((int)depth + 2 * margin) / pitch + 1;
+            var samples = new byte[w * h * sizeof(float)];
+            for (int z = 0; z < h; z++)
+            for (int x = 0; x < w; x++)
+            {
+                float height = Height(x * pitch - margin, z * pitch - margin) - sea;
+                BitConverter.TryWriteBytes(samples.AsSpan((z * w + x) * sizeof(float)), height);
+            }
+            using var image = Image.CreateFromData(w, h, false, Image.Format.Rf, samples);
+            ocean.SetShaderParameter("coast", ImageTexture.CreateFromImage(image));
+            ocean.SetShaderParameter("coast_uv", new Vector3(1f / (pitch * w), 1f / (pitch * h), margin + pitch * .5f));
         }
 
         public void Build(Node3D parent, TerrainFinish islands, TerrainFinish ocean, float sea)

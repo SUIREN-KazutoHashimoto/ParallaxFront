@@ -51,6 +51,9 @@ internal partial class FieldDesk
         try
         {
             if (DisplayServer.GetName() == "headless") throw new InvalidOperationException("A desktop is required.");
+            // Let the window manager finish the initial placement before choosing a capture size.
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
             GetWindow().Size = new(1280, 800);
             GetWindow().Position = new(38, 82);
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);

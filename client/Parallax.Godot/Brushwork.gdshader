@@ -51,6 +51,26 @@ void fragment() {
             METALLIC = .23;
             SPECULAR = .52;
             EMISSION = tint * (.054 * (1. - window));
+            if (window > .8 && (road || launch)) {
+                // Bright upper sky and cloud banks pass across each pane as the viewer moves.
+                // Leave the lower edge dark where the cabin and instrument panel are reflected.
+                float base = launch ? 1.63 : 1.24;
+                float span = launch ? .76 : .59;
+                float y = clamp((local.y - base) / span, 0., 1.);
+                vec2 sky_uv = ray.xz / (.24 + max(.0, ray.y)) * vec2(.13, .157);
+                float cloud = smoothstep(.43, .66, texture(grain, sky_uv + vec2(.41,.82)).r);
+                float bright = sky * (.34 + .66 * cloud) * (night ? .06 : 1.);
+                float seal = smoothstep(.0,.07, min(y, 1. - y));
+                float shade = (.42 + .58 * smoothstep(.09, .79, y)) * (.6 + .4 * seal);
+                ALBEDO *= shade;
+                EMISSION += vec3(.068,.103,.14) * bright * (.62 + .75 * rim) * seal;
+                NORMAL = normalize(NORMAL + (vec3(.5 - wear, grit - .5, fine - .5) *
+                    vec3(.018, .006, .009)) * detail);
+                if (launch) {
+                    ALBEDO *= vec3(.52,.72,.91);
+                    ROUGHNESS = .089 + .055 * wear;
+                }
+            }
             if (road) {
                 if (local.x > 2.1 && local.y > .78) {
                     float reflector = .81 + .19 * cos(local.z * 199.);

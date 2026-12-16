@@ -2,6 +2,8 @@ shader_type spatial;
 render_mode cull_disabled, depth_draw_never, diffuse_burley, specular_schlick_ggx;
 
 uniform sampler2D grain : filter_linear_mipmap, repeat_enable;
+uniform sampler2D coast : filter_linear, repeat_disable;
+uniform vec3 coast_uv;
 uniform float sea_level;
 uniform float display_time;
 uniform float daylight;
@@ -21,12 +23,38 @@ vec2 ripples(vec2 p, float t) {
 }
 varying vec3 water_position;
 varying float water_depth;
+varying vec2 ridge;
+
+// Elevation of the opposite shore along this bearing, in sine units. Walk the
+// static height field at the water vertices, then disturb the silhouette per pixel.
+// Widely spaced distant samples fade into the reflected sky through the mist.
+vec2 shore_horizon(vec2 point, vec2 bearing) {
+    float elevation = 0.;
+    float near_land = 0.;
+    float d = 3.;
+    for (int i = 0; i < 16; ++i) {
+        vec2 uv = (point + d * bearing + coast_uv.z) * coast_uv.xy;
+        float h = max(textureLod(coast, uv, 0.).r, 0.);
+        float rise = h / d;
+        elevation = max(elevation, rise);
+        near_land = max(near_land, smoothstep(.1, 3., h) * (1. - smoothstep(25., 500., d)));
+        d = d * 1.37 + 1.4;
+    }
+    return vec2(elevation * inversesqrt(1. + elevation * elevation), near_land);
+}
 
 void vertex() {
     // The bottom and its projection share exactly the same triangle boundaries.
     water_depth = sea_level - VERTEX.y;
     VERTEX.y = sea_level;
     water_position = (MODEL_MATRIX * vec4(VERTEX, 1.)).xyz;
+    vec3 offset = water_position - CAMERA_POSITION_WORLD;
+    float distance_xz = length(offset.xz);
+    ridge = vec2(0.);
+    if (offset.y <= 0. && offset.y > -185. && distance_xz < 860.) {
+        ridge = shore_horizon(water_position.xz, offset.xz / max(.01, distance_xz));
+        ridge *= (1. - smoothstep(112., 185., -offset.y)) * (1. - smoothstep(555., 860., distance_xz));
+    }
     NORMAL = vec3(0., 1., 0.);
 }
 
@@ -72,19 +100,29 @@ void fragment() {
     float lace = 1. - smoothstep(.065, .62, breaker + .62 * (detail.x - .5));
     float outer = (1. - smoothstep(.018, .19, abs(breaker - .87))) * smoothstep(.32, .69, chop);
     float foam = clamp((lace + .74 * outer) * (.17 + 1.15 * detail.y), 0., .92);
+    vec3 mirror = reflect(-eye / range_m, wave);
+    float shore = 0.;
     if (below) {
         body = mix(vec3(.055, .28, .34), vec3(.36, .72, .78), angle);
         foam *= .28;
+    } else {
+        float blur = .038 + wind * .037 + .039 * far_water;
+        float rise = max(.006, mix(angle, mirror.y, .54));
+        shore = smoothstep(rise - blur, rise + blur, ridge.x) * smoothstep(0., .036, ridge.x);
+        shore *= (.31 + .53 * ridge.y) * (1. - .74 * shower) * (1. - foam);
+        float light = dot(normalize(vec3(eye.x, .8, eye.z)), sun_dir);
+        vec3 hillside = mix(vec3(.126,.172,.152), vec3(.385,.407,.257),
+            clamp(.32 + .44 * light + .17 * drift, 0., 1.));
+        body = mix(body, hillside * (.78 + .5 * surge), shore * (.35 + .55 * grazing));
     }
     ALBEDO = mix(body, vec3(.89, .96, .97), foam);
-    METALLIC = below ? .04 : .13 + grazing * .22;
+    METALLIC = below ? .04 : (.13 + grazing * .22) * (1. - .96 * shore);
     ROUGHNESS = mix(.12 + .14 * wind + .055 * chop, .66, foam);
-    SPECULAR = .47;
+    SPECULAR = .47 * (1. - .96 * shore);
     EMISSION = body * (.07 + .07 * daylight);
     if (!below) {
-        vec3 mirror = reflect(-eye / range_m, wave);
         float shine = max(0., dot(mirror, sun_dir));
-        EMISSION += daylight * (1. - shower) * vec3(1., .82, .62) * (1. - foam)
+        EMISSION += daylight * (1. - shore) * (1. - shower) * vec3(1., .82, .62) * (1. - foam)
             * (.12 * pow(shine, 37.) + 1.35 * pow(shine, 880.));
     }
     float opacity = below ? .65 : clamp(.42 + .46 * shelf + .43 * grazing + .16 * shower, .0, .98);
