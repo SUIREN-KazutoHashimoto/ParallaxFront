@@ -20,6 +20,7 @@ internal sealed class Archipelago(FieldScenario s)
 
     private readonly List<ShaderMaterial> animated = [];
     private GroundCover? herbs;
+    private TerrainFinish ground = null!, water = null!;
     private MultiMeshInstance3D? rainSheet;
     private DirectionalLight3D sun = null!;
     internal void AddWind(ShaderMaterial shader) => animated.Add(shader);
@@ -27,6 +28,8 @@ internal sealed class Archipelago(FieldScenario s)
     public void UpdateDisplay(Vector3 eye, double elapsed, bool light)
     {
         foreach (var material in animated) material.SetShaderParameter("display_time", (float)elapsed);
+        ground.Update(light, elapsed);
+        water.Update(light, elapsed);
         herbs?.Update(eye, elapsed, light);
         if (sun.ShadowEnabled != (!light && !Raining)) sun.ShadowEnabled = !light && !Raining;
         if (rainSheet != null)
@@ -48,14 +51,14 @@ internal sealed class Archipelago(FieldScenario s)
         var islands = Material("Ground");
         var ocean = Material("Sea");
         var sky = Material("Sky");
-        animated.Add(islands);
-        animated.Add(ocean);
+        ground = new(islands, Grain, Sea, rain: Raining);
+        water = new(ocean, Grain, Sea, sea: true, rain: Raining);
         islands.SetShaderParameter("sea_level", Sea);
         ocean.SetShaderParameter("sea_level", Sea);
         Illuminate(parent, sky, islands, ocean);
-        relief.Build(parent, islands, ocean, Sea);
+        relief.Build(parent, ground, water, Sea);
         if (Raining) AddRain(parent);
-        CoastSettlements.Build(parent, this, s);
+        CoastSettlements.Build(parent, this, s, ground);
         Forest.PlantField(parent, this, s);
         if (s.Map.Land.Contains(true))
             herbs = new GroundCover(parent, Height, (x, z, y) => y > Sea + .68f && x >= 0 && z >= 0 &&
@@ -316,7 +319,7 @@ internal sealed class Archipelago(FieldScenario s)
             return start * (1 - Math.Max(u, v)) + middle * Math.Abs(u - v) + end * Math.Min(u, v);
         }
 
-        public void Build(Node3D parent, Material islands, Material ocean, float sea)
+        public void Build(Node3D parent, TerrainFinish islands, TerrainFinish ocean, float sea)
         {
             const int span = 56;
             for (int i = 0; i < xs.Length - 1; i += span)
@@ -347,12 +350,12 @@ internal sealed class Archipelago(FieldScenario s)
                     indices[cursor++] = k - 1;
                 }
                 var mesh = MeshFactory.Make(points, normals, indices);
-                parent.AddChild(new MeshInstance3D { Mesh = mesh, MaterialOverride = islands });
+                islands.Mount(parent, new MeshInstance3D { Mesh = mesh });
                 if (!wet) continue;
                 // Reuse the same triangles. The sea shader flattens them and retains the exact local depth.
-                parent.AddChild(new MeshInstance3D
+                ocean.Mount(parent, new MeshInstance3D
                 {
-                    Mesh = mesh, MaterialOverride = ocean,
+                    Mesh = mesh,
                     CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
                     CustomAabb = new Aabb(new(xs[i], sea - .1f, zs[j]),
                         new(xs[i + w - 1] - xs[i], .2f, zs[j + h - 1] - zs[j]))

@@ -1,6 +1,8 @@
 shader_type spatial;
 render_mode diffuse_burley, specular_schlick_ggx;
 
+#include "res://CoastTrack.gdshaderinc"
+
 uniform sampler2D grain : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform float sea_level;
 uniform float display_time;
@@ -39,6 +41,10 @@ void fragment() {
     base = mix(base, cliff * grain_light, rock);
     float snow = smoothstep(131., 180., h + (cover - .5) * 54. - incline * 124.);
     base = mix(base, vec3(.85, .89, .92), snow);
+    float footprint = min(.72, .37 * length(fwidth(world.xz)));
+    if (!outcrop && h > 0.) {
+        base = unpaved(base, world.xz, stones, grit, sand, footprint);
+    }
     if (outcrop) {
         vec3 exposed = mix(COLOR.rgb, cliff, .33) * (.52 + .43 * stripe + .58 * grit);
         float lichen = smoothstep(.42, .71, stones + .42 * (grit - .5) - .29 * incline);

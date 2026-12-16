@@ -39,12 +39,18 @@ void fragment() {
     float t = display_time * (.53 + wind * .84);
     vec2 swell = mat2(vec2(.8, .6), vec2(-.6, .8)) * p;
     float trough = texture(grain, p * .0014 + vec2(t * .0014, -.31)).r;
+    // Slow refraction deforms the wind field over a few hundred metres. Attenuate
+    // short waves in the distance so a repeating patch cannot turn into a grid.
+    float drift = texture(grain, p.yx * .0031 + vec2(.214, -.002 * t)).r;
+    swell += vec2(trough - .5, drift - .5) * 6.6;
     float chop = texture(grain, swell * vec2(.038, .012) - t * .013).r;
     float surge = texture(grain, swell * vec2(.016, .052) + vec2(.011, -.025) * t).r;
     vec2 detail = vec2(texture(grain, p * vec2(.085, .21) + .044 * t).r,
         texture(grain, swell * vec2(.32, .11) - .031 * t).r);
     vec2 slope = (vec2(chop, surge) - .5) * (.29 + .26 * wind)
         + (detail - .5) * (.14 + .25 * wind);
+    float far_water = smoothstep(68., 580., range_m);
+    slope *= 1. - .79 * far_water;
     float shower = smoothstep(.65, .98, wind);
     if (wind > .65 && range_m < 32.) {
         slope += (ripples(p * 1.86, display_time) + ripples(p * 2.23 + .421, display_time + .42))
@@ -57,7 +63,7 @@ void fragment() {
     float depth = max(0., water_depth);
     float shelf = smoothstep(.2, 8.5, depth * (.75 + .5 * trough));
     vec3 lagoon = mix(vec3(.145, .66, .60), vec3(.025, .292, .43), shelf);
-    vec3 body = lagoon * (.74 + .48 * trough + .15 * (surge - .5));
+    vec3 body = lagoon * (.76 + .33 * trough + .15 * drift + (.15 - .13 * far_water) * (surge - .5));
     vec3 skyline = mix(vec3(.46, .67, .81), vec3(.49, .57, .62), wind);
     body = mix(body, skyline, grazing * .74);
     body = mix(body, vec3(.185,.295,.345) * (.83 + .43 * chop), shower * .57);

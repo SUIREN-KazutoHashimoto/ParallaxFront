@@ -45,7 +45,7 @@ internal partial class FieldDesk
             using var image = GetViewport().GetTexture().GetImage();
             Require(image != null && !image.IsEmpty() && image.SavePng(Path.Combine(output, name + ".png")) == Error.Ok, name);
             OutputFiles.WriteNew(Path.Combine(output, name + ".json"), EditingMap ? JsonData.Write(Editing) :
-                question == null ? JsonData.Write(view) : JsonData.Write(question.View));
+                question == null ? JsonData.Write(board.Displayed ?? view) : JsonData.Write(question.View));
             GD.Print("Fields " + name);
         }
         try
@@ -70,6 +70,7 @@ internal partial class FieldDesk
                 Press(overview);
             }
             await CheckCamera(Require, Shot);
+            await CheckLargeField(Press, Require, Shot);
             Press(presets[1]);
             Require(!view.Units.Any(u => u.Layer == "ground") && view.Units.Any(u => u.Layer == "air"), "Sea with air");
             await Shot("sea-preset");

@@ -19,6 +19,12 @@ internal sealed class FieldSound
     private long cursor;
     private float gust, crest, flutter, pulse;
     private bool active;
+    private int capacity;
+    private long updated;
+    private double reserve;
+#if DEBUG
+    internal bool IsPlaying => player is { Playing: true } && playback != null && active;
+#endif
     private float volume = .68f, gain;
 
     public float Volume
@@ -39,11 +45,11 @@ internal sealed class FieldSound
         this.owner = owner;
         player = new AudioStreamPlayer
         {
-            Name = "FieldSound",
+            Name = "FieldSound", VolumeDb = 9,
             Stream = new AudioStreamGenerator
             {
                 MixRateMode = AudioStreamGenerator.AudioStreamGeneratorMixRate.Custom,
-                MixRate = SampleRate, BufferLength = .18f
+                MixRate = SampleRate, BufferLength = 1.1f
             }
         };
         owner.AddChild(player);
@@ -118,12 +124,25 @@ internal sealed class FieldSound
         for (int i = 0; i < engines.Length; i++) engines[i].Target = sources[i].Mix();
         active = true;
         if (player == null) return;
+        long now = System.Diagnostics.Stopwatch.GetTimestamp();
         if (playback == null || !player.Playing)
         {
             player.Play();
             playback = (AudioStreamGeneratorPlayback)player.GetStreamPlayback();
+            capacity = playback.GetFramesAvailable();
+            reserve = .15;
         }
-        int remaining = playback.GetFramesAvailable();
+        else
+        {
+            // A fixed short queue breaks up in a software renderer. Grow on a long frame and
+            // shed the surplus gradually. At normal display rates aim for under 90 ms queued.
+            double dt = System.Diagnostics.Stopwatch.GetElapsedTime(updated, now).TotalSeconds;
+            reserve = Math.Clamp(Math.Max(1.39 * dt + .025, reserve - .115 * dt), .085, 1.06);
+        }
+        updated = now;
+        int available = playback.GetFramesAvailable();
+        int queued = capacity - available;
+        int remaining = Math.Clamp((int)(reserve * SampleRate) - queued, 0, available);
         while (remaining > 0)
         {
             int count = Math.Min(remaining, buffer.Length);

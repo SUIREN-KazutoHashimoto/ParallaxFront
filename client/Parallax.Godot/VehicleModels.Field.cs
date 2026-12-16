@@ -9,7 +9,7 @@ internal static partial class VehicleModels
 
     // The field may contain hundreds of copies. Cache immutable geometry and finishes per terrain.
     // Instance transforms, wheel loads and wake uniforms belong to the individual actor.
-    private sealed record Kit(Mesh Body, Mesh Windows, Mesh Moving, ShaderMaterial Paint, ShaderMaterial Glass,
+    private sealed record Kit(Mesh Body, Mesh Windows, Mesh Moving, Mesh Far, ShaderMaterial Paint, ShaderMaterial Glass,
         ShaderMaterial Mechanics, PlaneMesh? Patch);
     private static readonly ConditionalWeakTable<Texture2D, Dictionary<(string Layer, Color Color), Kit>> Kits = new();
 
@@ -43,8 +43,39 @@ internal static partial class VehicleModels
             "surface" => new() { Size = new(22, 12) },
             _ => null
         };
-        return new(body.Mesh(), windows.Mesh(), moving.Mesh(), paint, Coating(glass: true),
+        return new(body.Mesh(), windows.Mesh(), moving.Mesh(), DistantHull(layer, team), paint, Coating(glass: true),
             layer == "ground" ? Coating(wheels: true) : paint, patch);
+    }
+
+    // A few dozen triangles per distant vehicle, still representing the same family, team and heading.
+    // Keep the full geometry close to the lens. Nothing here changes a unit or its projected scope.
+    private static Mesh DistantHull(string layer, Color team)
+    {
+        var p = new Parts();
+        switch (layer)
+        {
+            case "ground":
+                p.Box(Graphite, new(0,.51f,0), new(4.34f,.52f,1.88f));
+                p.Box(Sage, new(0,.98f,0), new(4.31f,.48f,1.84f));
+                p.Box(Glass, new(0,1.58f,0), new(1.68f,.74f,1.74f));
+                p.Box(team, new(0,1.96f,0), new(1.74f,.08f,1.78f));
+                break;
+            case "air":
+                p.Box(Ivory, Vector3.Zero, new(4.85f,.64f,.96f));
+                p.Box(team, new(0,.31f,0), new(1.14f,.19f,8.34f));
+                p.Box(Ivory, new(-2.2f,.34f,0), new(.6f,.24f,3.18f));
+                break;
+            case "surface":
+                p.Box(Ivory, new(0,.28f,0), new(8.65f,1.05f,3.17f));
+                p.Box(MarineBlue, new(0,1.54f,0), new(5.05f,1.51f,2.8f));
+                p.Box(team, new(0,2.34f,0), new(5.2f,.2f,2.96f));
+                break;
+            default:
+                p.Box(Sunflower, Vector3.Zero, new(3.19f,1.28f,1.77f));
+                p.Box(team, new(.19f,.66f,0), new(.51f,.14f,1.68f));
+                break;
+        }
+        return p.Mesh();
     }
 
     internal static Node3D Field(string layer, Color team, Archipelago terrain, out ShaderMaterial? effect)
@@ -69,6 +100,20 @@ internal static partial class VehicleModels
         body.AddChild(new MultiMeshInstance3D { Name = "RunningGear", Multimesh = moving, MaterialOverride = kit.Mechanics });
         body.AddChild(new MeshInstance3D { Name = "Body", Mesh = kit.Body, MaterialOverride = kit.Paint });
         body.AddChild(new MeshInstance3D { Name = "Glass", Mesh = kit.Windows, MaterialOverride = kit.Glass });
+        float transition = layer switch { "surface" => 438, "air" => 418, "ground" => 325, _ => 220 };
+        var box = kit.Body.GetAabb().Grow(.84f);
+        if (layer == "air") box = box.Grow(1.45f);
+        foreach (GeometryInstance3D part in body.GetChildren())
+        {
+            part.CustomAabb = box;
+            part.VisibilityRangeEnd = transition;
+        }
+        body.AddChild(new MeshInstance3D
+        {
+            Name = "DistantHull", Mesh = kit.Far, MaterialOverride = kit.Paint,
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+            VisibilityRangeBegin = transition, CustomAabb = box
+        });
         effect = null;
         if (kit.Patch == null) return root;
         bool water = layer == "surface";

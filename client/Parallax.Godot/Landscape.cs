@@ -20,12 +20,14 @@ internal sealed class Landscape
     public ImageTexture Grain { get; } = NoiseMap();
 
     private GroundCover? cover;
+    private TerrainFinish ground = null!;
     private DirectionalLight3D sun = null!;
     private readonly List<ShaderMaterial> wind = [];
     internal void AddWind(ShaderMaterial material) => wind.Add(material);
     public void UpdateDisplay(Vector3 eye, double elapsed, bool light)
     {
         foreach (var shader in wind) shader.SetShaderParameter("display_time", (float)elapsed);
+        ground.Update(light);
         cover?.Update(eye, elapsed, light);
         if (sun.ShadowEnabled == light) sun.ShadowEnabled = !light;
     }
@@ -81,6 +83,7 @@ internal sealed class Landscape
         var grain = Grain;
         surface.SetShaderParameter("grain", grain);
         surface.SetShaderParameter("road_z", RoadZ);
+        ground = new(surface, grain, RoadZ, road: true);
         var skyMaterial = new ShaderMaterial { Shader = GD.Load<Shader>("res://HighlandSky.gdshader") };
         skyMaterial.SetShaderParameter("cloud_noise", grain);
         var sky = new Sky { SkyMaterial = skyMaterial, RadianceSize = Sky.RadianceSizeEnum.Size128 };
@@ -123,7 +126,7 @@ internal sealed class Landscape
         for (int j = 0; j < zs.Length - 1; j += 60)
         {
             var patch = Patch(xs[i..Math.Min(i + 61, xs.Length)], zs[j..Math.Min(j + 61, zs.Length)]);
-            parent.AddChild(new MeshInstance3D { Mesh = patch, MaterialOverride = surface });
+            ground.Mount(parent, new MeshInstance3D { Mesh = patch });
         }
     }
 

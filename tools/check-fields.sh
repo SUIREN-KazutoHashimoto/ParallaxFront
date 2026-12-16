@@ -11,8 +11,4 @@ dotnet build "$client/Parallax.Godot.csproj" -c Debug
 "$godot_bin" --path "$client" --audio-driver Dummy -- --check-fields "$dest"
 test -s "$dest/fields.json"
 dotnet build src/Parallax.Cli -c Release
-for dir in "$dest"/user/fields/*; do
-  if [ -s "$dir/match.json" ]; then
-    dotnet src/Parallax.Cli/bin/Release/net10.0/Parallax.Cli.dll field replay "$dir" --verify
-  fi
-done
+python3 tools/check-field-render.py "$dest" --out "$dest/replays.json"

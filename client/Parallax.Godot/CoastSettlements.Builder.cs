@@ -4,7 +4,7 @@ namespace Parallax.Client;
 
 internal static partial class CoastSettlements
 {
-    private enum Finish { Matte, Siding, Tile, Glass, Masonry, Steel, Crop, LaneX, LaneZ, Render, LitGlass, Lantern, Solar }
+    private enum Finish { Matte, Siding, Tile, Glass, Masonry, Steel, Crop, Render = 9, LitGlass, Lantern, Solar }
 
     private sealed class Batch(bool structures = false)
     {
@@ -226,22 +226,6 @@ internal static partial class CoastSettlements
 
         // Follow the relief's 3/8/13 m cuts exactly. The two ruts are shaded on one surface so
         // that the grass between them can be irregular without separate overlapping strips.
-        public void Track(Vector2I start, Vector2I dir)
-        {
-            var p = Axis(start) * Step;
-            var u = Axis(dir);
-            var v = Y.Cross(u) * 1.94f;
-            var kind = dir == East ? Finish.LaneX : Finish.LaneZ;
-            float bias = dir == East ? .026f : .036f;
-            foreach (float end in new[] { 3f, 8f, 13f, Step })
-            {
-                var q = Axis(start) * Step + u * end;
-                surface.Face(Ground(p - v, bias), Ground(p + v, bias), Ground(q + v, bias),
-                    Ground(q - v, bias), Y, new("b29b72"), kind);
-                p = q;
-            }
-        }
-
         public void Garden(Vector3 p)
         {
             // Match the terrain diagonal, including maps that omit the half-cell relief samples.
@@ -352,15 +336,6 @@ internal static partial class CoastSettlements
                 tint *= .89 + .14 * sin(world.x * 2.31 + .07 * world.z + .58 * fine);
                 NORMAL = normalize(NORMAL + (VIEW_MATRIX * vec4(.13 * cos(phase) + .15 * (fine - .5),
                     .0,.13 * (blade - .5), .0)).xyz * detail);
-            } else if (kind >= 7.) {
-                vec2 track = kind == 7. ? world.zx : world.xz;
-                float bend = .31 * sin(.17 * track.y + .18 * track.x);
-                float x = abs(mod(track.x + 8.,16.) - 8. + bend + (coarse - .5) * .43);
-                float width = 1.04 + .36 * fine + .28 * blade;
-                if (x > width) { discard; }
-                float rut = 1. - smoothstep(.12,.39,abs(x - .75) + (blade - .5) * .17);
-                tint = mix(tint * vec3(.77,.83,.59), tint * 1.12, rut);
-                tint *= .87 + .21 * fine + .09 * blade;
             }
             ALBEDO = tint;
             ROUGHNESS = .9;

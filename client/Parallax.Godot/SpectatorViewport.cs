@@ -25,7 +25,8 @@ internal abstract partial class SpectatorViewport : Control
         Quality = choice;
         viewport.Msaa3D = choice == Detail.High ? Viewport.Msaa.Msaa4X : Viewport.Msaa.Disabled;
         // Scale just the 3D render buffer. UI anchors, world projections and picking keep the same size.
-        viewport.Scaling3DScale = choice == Detail.Light ? .60f : 1f;
+        viewport.Scaling3DScale = choice == Detail.Light ? .50f : 1f;
+        ((ShaderMaterial)texture.Material).SetShaderParameter("compact_filter", choice == Detail.Light);
         DrawScene();
     }
 
@@ -35,7 +36,7 @@ internal abstract partial class SpectatorViewport : Control
         notify(Quality switch
         {
             Detail.High => "画質   高精細   /   4× MSAA",
-            Detail.Light => "画質   軽量   /   描画解像度 60%・影を軽減",
+            Detail.Light => "画質   軽量   /   描画解像度 50%・影を軽減",
             _ => "画質   標準"
         });
     }

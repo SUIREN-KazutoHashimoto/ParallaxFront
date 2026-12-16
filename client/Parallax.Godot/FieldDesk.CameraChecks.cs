@@ -1,6 +1,7 @@
 #if DEBUG
 using Godot;
 using Parallax.Adapters;
+using Parallax.Adapters.Fields;
 using Parallax.App;
 using Parallax.App.Fields;
 using Parallax.Core;
@@ -114,6 +115,7 @@ internal partial class FieldDesk
             {
                 board.LookAtVehicle("A1", new(7, 1.55f, 4.4f), 49);
                 check(board.WheelGap("A1") < .10f, "Tyres follow triangulated terrain");
+                var tripod = (rig.Position, rig.Height, rig.Heading, rig.ZoomLevel);
                 await shot("truck");
                 CameraInput(Key.F2);
                 toast.Visible = false;
@@ -122,6 +124,8 @@ internal partial class FieldDesk
                 CameraInput(Key.F2);
                 toast.Visible = false;
                 check(board.Quality == Detail.Light, "Low-overhead world keeps its HUD resolution");
+                check(tripod == (rig.Position, rig.Height, rig.Heading, rig.ZoomLevel),
+                    "Identical lens, position and terrain height at lower resolution");
                 await shot("light");
                 CameraInput(Key.F2);
                 toast.Visible = false;
@@ -129,8 +133,17 @@ internal partial class FieldDesk
             }
         }
         CheckSound(check);
+        board.BeginAudio();
+        check(board.AudioActive, "Live stereo stream starts and can push samples");
+        CameraInput(Key.M);
+        check(!board.AudioActive, "M discards the live queue immediately");
+        CameraInput(Key.M);
+        toast.Visible = false;
+        board.BeginAudio();
+        check(board.AudioActive, "Sound can restart after mute");
         var scoped = sample.Observe(new Audience(Perspective.Unit, "A1"));
         board.Present(scoped, "A1", 0);
+        check(!board.AudioActive, "No queued sound after changing observer");
         check(board.VisibleIds.SequenceEqual(["A1"]) && !board.HasWake("A3"),
             "Remove the wake with the hidden actor");
         board.Overview();
@@ -168,6 +181,38 @@ internal partial class FieldDesk
             }
         }
         Prepare(start, true);
+    }
+
+    private async Task CheckLargeField(Action<Button> press, Action<bool, string> check, Func<string, Task> shot)
+    {
+        var original = content;
+        settings["width"].Text = settings["depth"].Text = "128";
+        settings["count"].Text = "256";
+        Generate(null);
+        check(Draft.Map.Width == 128 && Draft.Map.Depth == 128 && board.VisibleIds.Length == 512,
+            "Large field places 512 projected models");
+        check(board.Rig.Height > 2600, "Overview fits the complete 128 by 128 map");
+        await shot("large-overview");
+        press(start);
+        game.Advance(TimeSpan.FromSeconds(1.1));
+        Arrived();
+        press(toggle);
+        Select("A1");
+        press(audienceButtons[2]);
+        board.Visit(true);
+        check(board.VisibleIds.SequenceEqual(["A1"]) && board.Following && game.Tick == 11,
+            "One observer while the large field is paused");
+        await shot("large-low");
+        press(audienceButtons[0]);
+        check(board.VisibleIds.Length == 512, "Restoring the large world does not lose distant models");
+        game.Finish();
+        Arrived();
+        check(game.Result == new SurveyResult(121, "score", "B") && game.State.Teams[0].Score == 7 &&
+            game.State.Teams[1].Score == 9, "Large field ends at T121 with B ahead by two points");
+        check(saved != null && FieldRecording.Verify(saved).Result == game.Result,
+            "Large GUI match completes and independently replays");
+        CloseDialog();
+        Prepare(original, true);
     }
 
     private void CheckSound(Action<bool, string> check)
@@ -223,6 +268,8 @@ internal partial class FieldDesk
 
 internal partial class FieldBoard
 {
+    internal SurveyView? Displayed => view;
+
     internal void DisplaySample(SurveyView sample, float fraction)
     {
         Present(sample, null, 1);
@@ -232,6 +279,8 @@ internal partial class FieldBoard
             if (actor.Model.Visible) Pose(actor);
         DrawScene();
     }
+    internal void BeginAudio() => RenderAudio(Audio);
+    internal bool AudioActive => Audio.IsPlaying;
     internal int Headlights => headlights.Count(l => l.Visible);
     internal Transform3D Body(string id) => actors[id].Model.Transform;
     internal bool HasWake(string id) => actors[id].Model.Visible &&

@@ -33,7 +33,7 @@ internal static partial class CoastSettlements
     private readonly record struct Lot(Vector2I Key, float Floor, float Rank);
     private readonly record struct Landing(Vector2I Key, Vector2I Outward, float Rank);
 
-    public static void Build(Node3D parent, Archipelago terrain, FieldScenario s)
+    public static void Build(Node3D parent, Archipelago terrain, FieldScenario s, TerrainFinish ground)
     {
         var map = s.Map;
         if (!map.Land.Contains(true)) return;
@@ -120,7 +120,7 @@ internal static partial class CoastSettlements
             for (int n = 0; n < best.Count; n++)
             {
                 var start = best.Start + best.Dir * n;
-                if (area.Lanes.Add((start, best.Dir))) builder.Track(start, best.Dir);
+                area.Lanes.Add((start, best.Dir));
                 if (!plots.TryGetValue(start, out var lot) || rng.Next(2) == 0)
                 {
                     if (plots.TryGetValue(start - step, out var opposite)) lot = opposite;
@@ -141,6 +141,17 @@ internal static partial class CoastSettlements
             area.Lots.Add(landing.Key);
             builder.Pier(Center(landing.Key), Axis(landing.Outward));
         }
+        // Store connected directions, never a second floating surface that can intersect a hill.
+        var connections = new byte[map.Width * map.Depth * 4];
+        foreach (var (start, direction) in area.Lanes)
+        {
+            var end = start + direction;
+            int axis = direction == East ? 0 : 1;
+            connections[4 * (start.Y * map.Width + start.X) + axis] = 255;
+            connections[4 * (end.Y * map.Width + end.X) + 2 + axis] = 255;
+        }
+        using var lanes = Image.CreateFromData(map.Width, map.Depth, false, Image.Format.Rgba8, connections);
+        ground.SetLanes(ImageTexture.CreateFromImage(lanes), Step);
         builder.Mount(parent);
     }
 }
