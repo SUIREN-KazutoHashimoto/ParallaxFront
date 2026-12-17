@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" PrivateAssets="all" />
+    <Using Include="Xunit" />
+    <ProjectReference Include="../../src/Parallax.Core/Parallax.Core.csproj" />
+    <ProjectReference Include="../../src/Parallax.App/Parallax.App.csproj" />
+    <ProjectReference Include="../../src/Parallax.Adapters/Parallax.Adapters.csproj" />
+    <None Include="../../handoff/fixtures/**/*" Link="fixtures/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Import Project="../../Content.targets" />
+</Project>

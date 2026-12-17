@@ -1,0 +1,17 @@
+{
+  "lockVersion": 1,
+  "packs": [
+    {
+      "id": "pf.base",
+      "version": "1.0.0",
+      "sha256": "98559894bc506ac446cb4bf88ff8edba80a4375a47d4cab6bd7a1d3805a3e69f"
+    },
+    {
+      "id": "example.latebell",
+      "version": "1.0.0",
+      "sha256": "5763511996f7ed06d99cd7beb85d82bf9beb840d6ba65615df1a275bd9ba48f5"
+    }
+  ],
+  "scenario": "example.latebell:late-bell",
+  "palette": "example.latebell:orchid"
+}

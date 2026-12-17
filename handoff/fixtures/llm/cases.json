@@ -1,0 +1,151 @@
+[
+  {
+    "kind": "placement",
+    "name": "valid",
+    "reply": {
+      "assignments": [
+        {
+          "unitId": "A1",
+          "slotId": "S2"
+        },
+        {
+          "unitId": "A2",
+          "slotId": "S1"
+        }
+      ]
+    },
+    "expect": "OK"
+  },
+  {
+    "kind": "placement",
+    "name": "unknown-unit",
+    "reply": {
+      "assignments": [
+        {
+          "unitId": "A1",
+          "slotId": "S2"
+        },
+        {
+          "unitId": "B1",
+          "slotId": "S1"
+        }
+      ]
+    },
+    "expect": "UNIT_UNKNOWN"
+  },
+  {
+    "kind": "placement",
+    "name": "repeat-unit",
+    "reply": {
+      "assignments": [
+        {
+          "unitId": "A1",
+          "slotId": "S2"
+        },
+        {
+          "unitId": "A1",
+          "slotId": "S1"
+        }
+      ]
+    },
+    "expect": "UNIT_DUPLICATE"
+  },
+  {
+    "kind": "placement",
+    "name": "missing",
+    "reply": {
+      "assignments": [
+        {
+          "unitId": "A1",
+          "slotId": "S2"
+        }
+      ]
+    },
+    "expect": "UNIT_MISSING"
+  },
+  {
+    "kind": "placement",
+    "name": "slot",
+    "reply": {
+      "assignments": [
+        {
+          "unitId": "A1",
+          "slotId": "S2"
+        },
+        {
+          "unitId": "A2",
+          "slotId": "S3"
+        }
+      ]
+    },
+    "expect": "SLOT_DENIED"
+  },
+  {
+    "kind": "placement",
+    "name": "occupied",
+    "reply": {
+      "assignments": [
+        {
+          "unitId": "A1",
+          "slotId": "S2"
+        },
+        {
+          "unitId": "A2",
+          "slotId": "S2"
+        }
+      ]
+    },
+    "expect": "SLOT_DUPLICATE"
+  },
+  {
+    "kind": "placement",
+    "name": "extra",
+    "reply": {
+      "assignments": [
+        {
+          "unitId": "A1",
+          "slotId": "S2"
+        },
+        {
+          "unitId": "A2",
+          "slotId": "S1"
+        }
+      ],
+      "note": "ignored?"
+    },
+    "expect": "BAD_SHAPE"
+  },
+  {
+    "kind": "phase",
+    "name": "keep",
+    "reply": {
+      "choice": "keep"
+    },
+    "expect": "OK"
+  },
+  {
+    "kind": "phase",
+    "name": "select",
+    "reply": {
+      "choice": "bonus"
+    },
+    "expect": "OK"
+  },
+  {
+    "kind": "phase",
+    "name": "unknown",
+    "reply": {
+      "choice": "other"
+    },
+    "expect": "BAD_SHAPE"
+  },
+  {
+    "kind": "phase",
+    "name": "extra",
+    "reply": {
+      "choice": "score",
+      "extra": 1
+    },
+    "expect": "BAD_SHAPE"
+  }
+]

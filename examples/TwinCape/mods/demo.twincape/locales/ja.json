@@ -1,0 +1,9 @@
+{
+  "language": "ja",
+  "strings": {
+    "demo.twincape:scout": "沿岸調査車",
+    "demo.twincape:launch": "連絡艇",
+    "demo.twincape:glider": "測量機",
+    "demo.twincape:drifter": "水中観測艇"
+  }
+}

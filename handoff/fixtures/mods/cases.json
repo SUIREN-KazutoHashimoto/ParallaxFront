@@ -1,0 +1,110 @@
+[
+  {
+    "path": [
+      "catalog",
+      "example.latebell",
+      "requires",
+      0,
+      "id"
+    ],
+    "value": "example.missing",
+    "expect": "MISSING"
+  },
+  {
+    "path": [
+      "catalog",
+      "example.latebell",
+      "requires",
+      0,
+      "version"
+    ],
+    "value": "2.0.0",
+    "expect": "VERSION"
+  },
+  {
+    "path": [
+      "catalog",
+      "pf.base",
+      "requires"
+    ],
+    "value": [
+      {
+        "id": "example.latebell",
+        "version": "1.0.0"
+      }
+    ],
+    "expect": "CYCLE"
+  },
+  {
+    "path": [
+      "catalog",
+      "example.latebell",
+      "modApi"
+    ],
+    "value": 2,
+    "expect": "API"
+  },
+  {
+    "path": [
+      "catalog",
+      "example.latebell",
+      "content",
+      1,
+      "file"
+    ],
+    "value": "../bad.json",
+    "expect": "PATH"
+  },
+  {
+    "path": [
+      "catalog",
+      "example.latebell",
+      "content",
+      1,
+      "file"
+    ],
+    "value": "palettes/example.dll",
+    "expect": "PATH"
+  },
+  {
+    "path": [
+      "catalog",
+      "example.latebell",
+      "content",
+      1,
+      "file"
+    ],
+    "value": "scenarios/late-bell.json",
+    "expect": "DUP_PATH"
+  },
+  {
+    "path": [
+      "catalog",
+      "example.latebell",
+      "content",
+      1,
+      "id"
+    ],
+    "value": "late-bell",
+    "expect": "DUP_ID"
+  },
+  {
+    "path": [
+      "catalog",
+      "example.latebell",
+      "content",
+      1,
+      "kind"
+    ],
+    "value": "unit",
+    "expect": "UNSUPPORTED_KIND"
+  },
+  {
+    "path": [
+      "profile",
+      "palette"
+    ],
+    "value": "pf.base:missing",
+    "expect": "REFERENCE"
+  }
+]

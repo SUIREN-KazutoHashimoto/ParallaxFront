@@ -1,0 +1,35 @@
+; Parallax Front
+config_version=5
+
+[application]
+
+config/name="Parallax Front"
+config/version="0.4.0"
+run/main_scene="res://Main.tscn"
+config/features=PackedStringArray("4.8", "C#", "GL Compatibility")
+config/icon="res://mark.svg"
+boot_splash/bg_color=Color(0.043, 0.067, 0.094, 1)
+boot_splash/show_image=false
+
+[display]
+
+window/size/viewport_width=1440
+window/size/viewport_height=900
+window/size/window_width_override=1280
+window/size/window_height_override=800
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+
+[dotnet]
+
+project/assembly_name="Parallax.Godot"
+
+[gui]
+
+theme/custom="res://Tooltips.tres"
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+environment/defaults/default_clear_color=Color(0.047, 0.066, 0.095, 1)

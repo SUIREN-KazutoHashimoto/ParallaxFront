@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <EmbeddedResource Include="Operations/Terrain.height.bin" LogicalName="Parallax.Operations.Coast" />
+  </ItemGroup>
+</Project>

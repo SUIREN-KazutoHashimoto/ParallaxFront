@@ -1,0 +1,15 @@
+{
+  "teamId": "A",
+  "tick": 30,
+  "score": 0,
+  "policy": "score",
+  "allowedChoices": [
+    "keep",
+    "score",
+    "bonus"
+  ],
+  "publicTasks": [
+    "collect",
+    "bonus"
+  ]
+}

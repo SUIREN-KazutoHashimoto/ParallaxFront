@@ -1,0 +1,11 @@
+{
+  "profileVersion": 1,
+  "enabled": [
+    {
+      "id": "pf.survey",
+      "version": "1.0.0"
+    }
+  ],
+  "scenario": "pf.survey:ground",
+  "palette": "pf.base:standard"
+}

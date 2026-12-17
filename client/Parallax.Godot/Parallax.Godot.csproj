@@ -1,0 +1,12 @@
+<Project Sdk="Godot.NET.Sdk/4.8.0">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <RootNamespace>Parallax.Client</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Parallax.App/Parallax.App.csproj" />
+    <ProjectReference Include="../../src/Parallax.Adapters/Parallax.Adapters.csproj" />
+  </ItemGroup>
+  <Import Project="../../Content.targets" />
+</Project>

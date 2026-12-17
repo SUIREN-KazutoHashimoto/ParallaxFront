@@ -1,0 +1,255 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Parallax Front survey-v1 scenario (schemaVersion 2)",
+  "oneOf": [{"$ref": "#/$defs/recipe"}, {"$ref": "#/$defs/grid"}],
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,47}(?![\\s\\S])"},
+    "reference": {"type": "string", "maxLength": 113, "pattern": "^[a-z][a-z0-9]*(\\.[a-z][a-z0-9]*)+:[a-z][a-z0-9_-]{0,47}(?![\\s\\S])"},
+    "seed": {"type": "integer", "minimum": 0, "maximum": 2147483647},
+    "seconds": {"type": "integer", "minimum": 1, "maximum": 3600},
+    "tick": {"type": "integer", "minimum": 0, "maximum": 36000},
+    "coord": {"type": "integer", "minimum": 0, "maximum": 127},
+    "mask": {"type": "array", "minItems": 144, "maxItems": 16384, "items": {"type": "boolean"}},
+    "recipe": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schemaVersion", "scenarioId", "ruleset", "mapPreset", "unitCatalog", "scoreRule", "countPerTeam", "matchSeed", "timeLimitSeconds"],
+      "properties": {
+        "schemaVersion": {"const": 2},
+        "scenarioId": {"$ref": "#/$defs/id"},
+        "ruleset": {"const": "survey-v1"},
+        "mapPreset": {"$ref": "#/$defs/reference"},
+        "unitCatalog": {"type": "array", "minItems": 1, "maxItems": 128, "uniqueItems": true, "items": {"$ref": "#/$defs/reference"}},
+        "scoreRule": {"$ref": "#/$defs/reference"},
+        "countPerTeam": {"type": "integer", "minimum": 1, "maximum": 256},
+        "matchSeed": {"$ref": "#/$defs/seed"},
+        "timeLimitSeconds": {"$ref": "#/$defs/seconds"}
+      }
+    },
+    "grid": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schemaVersion", "scenarioId", "ruleset", "generatorVersion", "generation", "matchSeed", "timeLimitSeconds", "map", "regions", "teams", "unitCatalog", "roster", "slots", "tasks", "scoreRule", "environment", "phaseTimesSeconds"],
+      "properties": {
+        "schemaVersion": {"const": 2},
+        "scenarioId": {"$ref": "#/$defs/id"},
+        "ruleset": {"const": "survey-v1"},
+        "generatorVersion": {"const": "islands-v1"},
+        "generation": {"$ref": "survey.mapPreset.schema.json"},
+        "matchSeed": {"$ref": "#/$defs/seed"},
+        "timeLimitSeconds": {"$ref": "#/$defs/seconds"},
+        "map": {"$ref": "#/$defs/map"},
+        "regions": {"$ref": "#/$defs/regions"},
+        "teams": {"type": "array", "minItems": 2, "maxItems": 8, "items": {"$ref": "#/$defs/team"}},
+        "unitCatalog": {"type": "array", "minItems": 1, "maxItems": 128, "items": {"$ref": "survey.unit.schema.json"}},
+        "roster": {"type": "array", "minItems": 2, "maxItems": 1024, "items": {"$ref": "#/$defs/piece"}},
+        "slots": {"type": "array", "maxItems": 4096, "items": {"$ref": "#/$defs/slot"}},
+        "tasks": {"type": "array", "minItems": 1, "maxItems": 128, "items": {"$ref": "#/$defs/task"}},
+        "scoreRule": {"$ref": "survey.scoreRule.schema.json"},
+        "environment": {
+          "type": "object", "additionalProperties": false, "required": ["hour", "weather"],
+          "properties": {
+            "hour": {"type": "integer", "minimum": 0, "maximum": 23},
+            "weather": {"enum": ["clear", "haze", "rain"]}
+          }
+        },
+        "phaseTimesSeconds": {"type":"array", "items":{"type":"integer", "minimum":1, "maximum":3600}, "uniqueItems":true, "maxItems":3600}
+      }
+    },
+    "map": {
+      "type": "object", "additionalProperties": false,
+      "required": ["width", "depth", "seaLevel", "heights", "land"],
+      "properties": {
+        "width": {"type": "integer", "minimum": 12, "maximum": 128},
+        "depth": {"type": "integer", "minimum": 12, "maximum": 128},
+        "seaLevel": {"type": "integer", "minimum": -48, "maximum": 48},
+        "heights": {"type": "array", "minItems": 144, "maxItems": 16384, "items": {"type": "integer", "minimum": -64, "maximum": 64}},
+        "land": {"$ref": "#/$defs/mask"}
+      }
+    },
+    "regions": {
+      "type": "object", "additionalProperties": false,
+      "required": ["ground", "air", "airCeiling", "surface", "underwater"],
+      "properties": {
+        "ground": {"$ref": "#/$defs/mask"},
+        "air": {"$ref": "#/$defs/mask"},
+        "airCeiling": {"type": "integer", "minimum": 1, "maximum": 128},
+        "surface": {"type": "boolean"},
+        "underwater": {"type": "boolean"}
+      }
+    },
+    "team": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "name", "color", "placement", "phase"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "name": {"type": "string", "minLength": 1, "maxLength": 48, "not": {"pattern": "[\\u0000-\\u001f\\u007f-\\u009f]"}},
+        "color": {"type": "string", "pattern": "^#[A-Fa-f0-9]{6}(?![\\s\\S])"},
+        "placement": {"enum": ["manual", "localLlm"]},
+        "phase": {"enum": ["keep", "manual", "localLlm"]},
+        "budget": {"type": ["integer", "null"], "minimum": 0, "maximum": 1000000, "default": 100000}
+      }
+    },
+    "cell": {
+      "type": "object", "additionalProperties": false, "required": ["x", "y", "z"],
+      "properties": {
+        "x": {"$ref": "#/$defs/coord"},
+        "y": {"type": "integer", "minimum": -64, "maximum": 128},
+        "z": {"$ref": "#/$defs/coord"}
+      }
+    },
+    "piece": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "team", "type", "position", "fixed", "delayTicks"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "team": {"$ref": "#/$defs/id"},
+        "type": {"$ref": "#/$defs/id"},
+        "position": {"$ref": "#/$defs/cell"},
+        "fixed": {"type": "boolean"},
+        "delayTicks": {"$ref": "#/$defs/tick"},
+        "readyTick": {"$ref": "#/$defs/tick", "default": 0},
+        "equipment": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/rig"}]}
+      }
+    },
+    "rig": {
+      "type": "object", "additionalProperties": false, "required": ["part", "children"],
+      "properties": {
+        "part": {"const": "rig"},
+        "children": {
+          "type": "array", "maxItems": 5,
+          "items": {"oneOf": [{"$ref": "#/$defs/link"}, {"$ref": "#/$defs/chart"}, {"$ref": "#/$defs/trim"}, {"$ref": "#/$defs/arena"}, {"$ref": "#/$defs/pack"}]},
+          "allOf": [
+            {"contains": {"$ref": "#/$defs/link"}, "minContains": 0, "maxContains": 1},
+            {"contains": {"$ref": "#/$defs/chart"}, "minContains": 0, "maxContains": 1},
+            {"contains": {"$ref": "#/$defs/trim"}, "minContains": 0, "maxContains": 1},
+            {"contains": {"$ref": "#/$defs/arena"}, "minContains": 0, "maxContains": 1},
+            {"contains": {"$ref": "#/$defs/pack"}, "minContains": 0, "maxContains": 1}
+          ]
+        }
+      }
+    },
+    "link": {
+      "type": "object", "additionalProperties": false, "required": ["part", "children"],
+      "properties": {
+        "part": {"enum": ["radio", "courier"]},
+        "children": {
+          "type": "array", "maxItems": 1,
+          "items": {"$ref": "#/$defs/leaf", "properties": {"part": {"enum": ["all", "regular", "bonus"]}}}
+        }
+      }
+    },
+    "chart": {
+      "$ref": "#/$defs/leaf",
+      "properties": {"part": {"const": "chart"}}
+    },
+    "trim": {
+      "oneOf": [
+        {"$ref": "#/$defs/leaf", "properties": {"part": {"const": "stripe"}}},
+        {
+          "type": "object", "additionalProperties": false, "required": ["part", "children"],
+          "properties": {
+            "part": {"const": "pennant"},
+            "children": {
+              "type": "array", "maxItems": 1,
+              "items": {"$ref": "#/$defs/leaf", "properties": {"part": {"enum": ["sun", "wave"]}}}
+            }
+          }
+        }
+      ]
+    },
+    "arena": {
+      "type": "object", "additionalProperties": false, "required": ["part", "children"],
+      "properties": {
+        "part": {"enum": ["arena-01", "arena-02", "arena-03", "arena-04", "arena-05", "arena-06", "arena-07", "arena-08", "arena-09", "arena-10"]},
+        "children": {
+          "type": "array", "maxItems": 4,
+          "items": {"oneOf": [{"$ref": "#/$defs/deck"}, {"$ref": "#/$defs/arenaCell"}, {"$ref": "#/$defs/vest"}, {"$ref": "#/$defs/mind"}]},
+          "allOf": [
+            {"contains": {"$ref": "#/$defs/deck"}, "minContains": 0, "maxContains": 1},
+            {"contains": {"$ref": "#/$defs/arenaCell"}, "minContains": 0, "maxContains": 1},
+            {"contains": {"$ref": "#/$defs/vest"}, "minContains": 0, "maxContains": 1},
+            {"contains": {"$ref": "#/$defs/mind"}, "minContains": 0, "maxContains": 1}
+          ]
+        }
+      }
+    },
+    "deck": {
+      "type": "object", "additionalProperties": false, "required": ["part", "children"],
+      "properties": {
+        "part": {"enum": ["deck-01", "deck-02", "deck-03", "deck-04", "deck-05", "deck-06", "deck-07", "deck-08", "deck-09", "deck-10"]},
+        "children": {"type": "array", "maxItems": 1, "items": {"$ref": "#/$defs/charm"}}
+      }
+    },
+    "charm": {
+      "$ref": "#/$defs/leaf",
+      "properties": {"part": {"enum": ["charm-01", "charm-02", "charm-03", "charm-04", "charm-05", "charm-06", "charm-07", "charm-08", "charm-09", "charm-10"]}}
+    },
+    "arenaCell": {
+      "$ref": "#/$defs/leaf",
+      "properties": {"part": {"enum": ["cell-01", "cell-02", "cell-03", "cell-04", "cell-05", "cell-06", "cell-07", "cell-08", "cell-09", "cell-10"]}}
+    },
+    "vest": {
+      "$ref": "#/$defs/leaf",
+      "properties": {"part": {"enum": ["vest-01", "vest-02", "vest-03", "vest-04", "vest-05", "vest-06", "vest-07", "vest-08", "vest-09", "vest-10"]}}
+    },
+    "mind": {
+      "$ref": "#/$defs/leaf",
+      "properties": {"part": {"enum": ["mind-01", "mind-02", "mind-03", "mind-04", "mind-05", "mind-06", "mind-07", "mind-08", "mind-09", "mind-10"]}}
+    },
+    "pack": {
+      "type": "object", "additionalProperties": false, "required": ["part", "children"],
+      "properties": {
+        "part": {"enum": ["pack-01", "pack-02", "pack-03", "pack-04", "pack-05", "pack-06", "pack-07", "pack-08", "pack-09", "pack-10"]},
+        "children": {
+          "type": "array", "maxItems": 3,
+          "items": {"oneOf": [{"$ref": "#/$defs/roll"}, {"$ref": "#/$defs/supply"}, {"$ref": "#/$defs/cover"}]},
+          "allOf": [
+            {"contains": {"$ref": "#/$defs/roll"}, "minContains": 0, "maxContains": 1},
+            {"contains": {"$ref": "#/$defs/supply"}, "minContains": 0, "maxContains": 1},
+            {"contains": {"$ref": "#/$defs/cover"}, "minContains": 0, "maxContains": 1}
+          ]
+        }
+      }
+    },
+    "roll": {
+      "$ref": "#/$defs/leaf",
+      "properties": {"part": {"enum": ["roll-01", "roll-02", "roll-03", "roll-04", "roll-05", "roll-06", "roll-07", "roll-08", "roll-09", "roll-10"]}}
+    },
+    "supply": {
+      "$ref": "#/$defs/leaf",
+      "properties": {"part": {"enum": ["supply-01", "supply-02", "supply-03", "supply-04", "supply-05", "supply-06", "supply-07", "supply-08", "supply-09", "supply-10"]}}
+    },
+    "cover": {
+      "$ref": "#/$defs/leaf",
+      "properties": {"part": {"enum": ["cover-01", "cover-02", "cover-03", "cover-04", "cover-05", "cover-06", "cover-07", "cover-08", "cover-09", "cover-10"]}}
+    },
+    "leaf": {
+      "type": "object", "additionalProperties": false, "required": ["part", "children"],
+      "properties": {
+        "part": {"type": "string"},
+        "children": {"type": "array", "maxItems": 0}
+      }
+    },
+    "slot": {
+      "type": "object", "additionalProperties": false, "required": ["id", "team", "layer", "position"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "team": {"$ref": "#/$defs/id"},
+        "layer": {"enum": ["ground", "surface", "underwater", "air"]},
+        "position": {"$ref": "#/$defs/cell"}
+      }
+    },
+    "task": {
+      "type": "object", "additionalProperties": false, "required": ["id", "kind", "layer", "x", "z", "opensAt"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "kind": {"enum": ["collect", "bonus"]},
+        "layer": {"enum": ["ground", "surface", "underwater", "air", "any"]},
+        "x": {"$ref": "#/$defs/coord"},
+        "z": {"$ref": "#/$defs/coord"},
+        "opensAt": {"$ref": "#/$defs/tick"}
+      }
+    }
+  }
+}

@@ -424,3 +424,10 @@ FodyWeavers.xsd
 
 # Official VS Code C# Dev Kit Extension exclusion
 #*.lscache
+
+# Godot imported resources, local tools and user-specific exports
+.godot/
+*.translation
+*.tmp
+__pycache__/
+*.pyc

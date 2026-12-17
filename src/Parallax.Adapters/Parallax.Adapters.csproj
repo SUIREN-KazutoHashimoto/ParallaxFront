@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../Parallax.Core/Parallax.Core.csproj" />
+    <ProjectReference Include="../Parallax.App/Parallax.App.csproj" />
+  </ItemGroup>
+</Project>

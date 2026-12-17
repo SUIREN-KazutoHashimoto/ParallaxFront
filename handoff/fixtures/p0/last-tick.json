@@ -1,0 +1,67 @@
+{
+  "schemaVersion": 1,
+  "ruleset": "marker-v1",
+  "scenarioId": "last-tick",
+  "mapSource": "editor",
+  "matchSeed": 42,
+  "tickHz": 10,
+  "timeLimitSeconds": 9,
+  "scoreLimit": 1,
+  "phaseTimesSeconds": [],
+  "onPhaseFailure": "keep",
+  "recordReplay": true,
+  "map": {
+    "maxX": 100,
+    "maxZ": 40,
+    "groundMaxX": 40,
+    "airY": 10
+  },
+  "teams": [
+    {
+      "id": "A",
+      "placement": "manual",
+      "phase": "keep"
+    },
+    {
+      "id": "B",
+      "placement": "manual",
+      "phase": "keep"
+    }
+  ],
+  "units": [
+    {
+      "id": "A1",
+      "team": "A",
+      "layer": "ground",
+      "x": 0,
+      "y": 0,
+      "z": 20
+    },
+    {
+      "id": "B1",
+      "team": "B",
+      "layer": "air",
+      "x": 0,
+      "y": 10,
+      "z": 20
+    }
+  ],
+  "marker": {
+    "x": 60,
+    "z": 20,
+    "change": {
+      "tick": 20,
+      "x": 80,
+      "deliveries": [
+        {
+          "unitId": "A1",
+          "tick": 20
+        },
+        {
+          "unitId": "B1",
+          "tick": 71
+        }
+      ]
+    }
+  }
+}
