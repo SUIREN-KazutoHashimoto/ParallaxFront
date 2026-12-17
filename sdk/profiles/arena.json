@@ -1,0 +1,11 @@
+{
+  "profileVersion": 1,
+  "enabled": [
+    {
+      "id": "pf.arena",
+      "version": "1.0.0"
+    }
+  ],
+  "scenario": "pf.arena:arena",
+  "palette": "pf.base:standard"
+}

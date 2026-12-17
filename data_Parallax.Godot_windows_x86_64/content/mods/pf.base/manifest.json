@@ -1,0 +1,19 @@
+{
+  "modApi": 1,
+  "id": "pf.base",
+  "version": "1.0.0",
+  "name": "Parallax Front Base",
+  "requires": [],
+  "content": [
+    {
+      "kind": "scenario",
+      "id": "boundary",
+      "file": "scenarios/boundary.json"
+    },
+    {
+      "kind": "palette",
+      "id": "standard",
+      "file": "palettes/standard.json"
+    }
+  ]
+}

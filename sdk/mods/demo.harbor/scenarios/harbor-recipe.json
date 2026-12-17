@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 2,
+  "scenarioId": "harbor-recipe",
+  "ruleset": "survey-v1",
+  "mapPreset": "demo.harbor:lagoon",
+  "unitCatalog": [
+    "demo.harbor:skiff",
+    "demo.harbor:bell",
+    "demo.harbor:kite"
+  ],
+  "scoreRule": "demo.harbor:tide",
+  "countPerTeam": 3,
+  "matchSeed": 17,
+  "timeLimitSeconds": 30
+}

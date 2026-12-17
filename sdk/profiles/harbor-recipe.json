@@ -1,0 +1,11 @@
+{
+  "profileVersion": 1,
+  "enabled": [
+    {
+      "id": "demo.harbor",
+      "version": "1.0.0"
+    }
+  ],
+  "scenario": "demo.harbor:harbor-recipe",
+  "palette": "pf.base:standard"
+}

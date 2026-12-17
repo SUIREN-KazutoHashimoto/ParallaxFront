@@ -1,0 +1,9 @@
+{
+  "id": "tilt",
+  "nameKey": "pf.survey:tilt",
+  "layer": "air",
+  "shapeId": "vtol",
+  "colorKey": "team",
+  "ruleId": "collect-v1",
+  "stepTicks": 4
+}
