@@ -71,7 +71,7 @@ internal static partial class CoastSettlements
         }
     }
 
-    private sealed class Builder(Archipelago terrain, Random rng)
+    private sealed class Builder(Archipelago terrain, Random rng, List<Aabb> roofs)
     {
         private static readonly Color Wood = new("846849"), Stone = new("837c6e"), Frame = new("efe1bc"),
             Iron = new("434340"), Pane = new("34434c"), Shadow = new("362a21");
@@ -218,6 +218,19 @@ internal static partial class CoastSettlements
             Box(-.758f, 1.62f, d + .139f, .133f, .037f, .133f, Iron);
             for (int k = 0; k < 4; k++)
                 Box(0, -1.33f - k * .16f, d + .26f + k * .3f, 1.44f, 2.58f, .31f, Stone);
+
+            // Keep the lower eaves and entry canopy distinct from the ridge and chimney.
+            // A single bounding volume for the shared mesh would lift the camera too far.
+            void Shelter(float x, float z, float halfWidth, float halfDepth, float top)
+            {
+                var half = (right * halfWidth + front * halfDepth).Abs();
+                roofs.Add(new(At(x, -2.24f, z) - half, half * 2 + Y * (2.24f + top)));
+            }
+            Shelter(0, 0, w + .38f, d + .50f, h + .22f);
+            Shelter(0, 0, w + .38f, d * .68f, peak - pitch * d * .34f + .22f);
+            Shelter(0, 0, w + .38f, d * .34f, peak + .22f);
+            Shelter(0, d + .45f, .8f, .5f, 2.33f);
+            if (!station) Shelter(-1.41f, -.61f, .31f, .31f, peak + .85f);
             return Math.Abs(front.X) < .5f ? new(w, d) : new(d, w);
         }
 

@@ -13,11 +13,14 @@ internal static partial class Program
 {
     private static readonly string[] FieldHelp =
     [
-        "field generate [generation options | --preset exercise] --out <new.json>",
-        "field costs [--preset exercise | --scenario <file> | --draft <file> | --profile <profile>]",
+        "field generate [generation options | --preset exercise|arena] --out <new.json>",
+        "field costs [--preset exercise|arena | --scenario <file> | --draft <file> | --profile <profile>]",
         "field equip --scenario <file> --unit ID --socket <path> --part <id|none> --out <new.json>",
         "field budget --scenario <file> --team ID --limit N --out <new.json>",
-        "The fixed exercise preset can also be used with field run and field place.",
+        "field kits",
+        "field fit --scenario <file> --unit ID [--kit <1..10|none>] [--pack <1..10|none>] --out <new.json>",
+        "field arena <recording> [--tick N]",
+        "The fixed exercise and arena presets can also be used with field run and field place.",
         "field empty --width 12..128 --depth 12..128 --out <new.json>",
         "field draft --scenario <file> --name <alias> --user <user directory>",
         "field export (--draft <file> | --scenario <file> | --profile <profile>) --id <pack.id> --name <title> --user <user directory>",
@@ -46,6 +49,9 @@ internal static partial class Program
         ["series", .. var options] => Series(options),
         ["measure", .. var options] => Measure(options),
         ["costs", .. var options] => Charges(ReadField(Parse(options, "--preset", "--scenario", "--draft", "--profile", "--root", "--user")).Draft),
+        ["kits"] => ArenaKits(),
+        ["fit", .. var options] => FitKit(Parse(options, "--scenario", "--unit", "--kit", "--pack", "--out")),
+        ["arena", var folder, .. var options] => ArenaReport(folder, Parse(options, "--tick")),
         ["equip", .. var options] => Refit(Parse(options, "--scenario", "--unit", "--socket", "--part", "--out"), false),
         ["budget", .. var options] => Refit(Parse(options, "--scenario", "--team", "--limit", "--out"), true),
         ["generate", .. var options] => GenerateField(Parse(options, [.. GenerationOptions, "--out"])),
@@ -100,8 +106,8 @@ internal static partial class Program
             return library.LoadSnapshot(FieldLibrary.Read(scenario));
         string name = opts.GetValueOrDefault("--preset") ?? "integrated";
         if (!GenerationOptions.Skip(1).Any(opts.ContainsKey)) return library.BuiltIn(name);
-        if (name == "exercise")
-            throw new ValidationError("PRESET", "Exercise is a fixed map. Use --preset exercise without generation options.");
+        if (name is "exercise" or "arena")
+            throw new ValidationError("PRESET", $"{name} is a fixed map. Use --preset {name} without generation options.");
         var p = FieldGenerator.Default(name);
         return library.Generate(p with
         {

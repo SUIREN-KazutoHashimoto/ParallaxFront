@@ -46,7 +46,7 @@ internal partial class FieldDesk
         Clear(lower);
         pages.Clear();
         board.Painting = true;
-        board.ShowTags = true;
+        board.SetLabels(true);
         board.ShowGrid = true;
         board.BrushPath.Clear();
         Paint(tags, true);

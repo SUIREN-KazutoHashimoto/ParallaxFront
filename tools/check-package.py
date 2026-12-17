@@ -217,6 +217,12 @@ def smoke_linux(app, logs):
     refit = json.loads((exercise / "report.json").read_bytes())
     require(refit["passed"] and len(refit["cases"]) == 6 and refit["overByOneRejected"]
             and refit["equivalentRecordings"] and refit["equivalentBranches"], "Exercise check failed")
+    arena = logs / "accept-arena"
+    run("arena", sys.executable, "-B", ROOT / "tools/accept-arena.py", "--cli", cli, "--out", arena)
+    sport = json.loads((arena / "report.json").read_bytes())
+    require(sport["passed"] and sport["parts"] == 100 and sport["catalogSize"] == 111 and
+            sport["overByOneRejected"] and sport["tamperRejected"] and sport["sourcesUnchanged"] and
+            sport["outputProtected"] and len(sport["cases"]) == 3, "Arena acceptance failed")
     # The oracle suite supplies external inputs. Check shipping defaults and the SDK example too.
     for profile, options in (("boundary", ()), ("late-bell", ("--root", app / "sdk/mods",
                                                               "--profile", app / "sdk/profiles/late-bell.json"))):
@@ -234,6 +240,8 @@ def smoke_linux(app, logs):
             "seriesChecks": len(runs["checks"]), "seriesStates": sum(c.get("replayStates", 0) for c in runs["checks"]),
             "exerciseCommands": len(refit["commands"]), "exerciseMatches": len(refit["cases"]),
             "exerciseStates": sum(c["states"] for c in refit["cases"].values()),
+            "arenaCommands": len(sport["commands"]), "arenaMatches": len(sport["cases"]),
+            "arenaStates": sum(c["states"] for c in sport["cases"].values()),
             "installedFilesUnchanged": True}
 
 

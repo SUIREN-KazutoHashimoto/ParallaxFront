@@ -361,6 +361,7 @@ internal sealed class FieldCamera(Camera3D lens)
             float gap = height(p.X, p.Z) + .45f - p.Y;
             if (gap > 0) eye.Y += gap / t;
         }
+        if (islands != null) eye = CoastSettlements.FrameAboveRoofs(islands, anchor, eye);
         Apply();
         lens.LookAt(anchor, Vector3.Up);
         if (Mode == CameraMode.Free) LookToward(anchor);

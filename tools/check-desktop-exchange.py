@@ -162,13 +162,23 @@ def scan(args, work):
                 "--limit", "874", "--out", "rejected.json", exit_code=2)
             require(not (work / "rejected.json").exists(), "Over-budget side effect")
         exchange("exercise-refitted", ["run", "--scenario", "exact.json"], field=True)
+    if args.arena:
+        exchange("arena", ["run", "--preset", "arena"], field=True)
+        run("linux", "field", "generate", "--preset", "arena", "--out", "arena-copy.json")
+        run("windows", "field", "fit", "--scenario", "arena-copy.json", "--unit", "A1",
+            "--kit", "2", "--out", "arena-alt.json")
+        exchange("arena-refitted", ["run", "--scenario", "arena-alt.json"], field=True)
+        for tick in ("29", "30", "150", "577"):
+            pair = [run(a, "field", "arena", "arena-" + b, "--tick", tick)
+                    for a, b in (("windows", "linux"), ("linux", "windows"))]
+            require(pair[0] == pair[1] and pair[0]["tick"] == int(tick), "Different equipment or round balance")
     # For a graphical Linux run, replay a byte-for-byte copy on both executables.
     gui = {}
     for kind, folder, field, count in (("markers", args.markers, False, 5), ("fields", args.fields, True, 9),
-                                       ("exercise", args.exercise, True, 2)):
+                                       ("exercise", args.exercise, True, 2), ("arena", args.arena, True, 1)):
         if folder is None:
             continue
-        checks_file = "verification.json" if kind == "exercise" else ("fields.json" if field else "ui.json")
+        checks_file = "verification.json" if kind in ("exercise", "arena") else ("fields.json" if field else "ui.json")
         require(read(folder / checks_file)["passed"], "Missing GUI checks")
         recordings = folder / "user" / ("fields" if field else "matches")
         checks = []
@@ -206,6 +216,7 @@ def main():
     p.add_argument("--runner", type=Path, required=True)
     p.add_argument("--markers", type=Path, help="Successful tools/check-ui.sh output directory")
     p.add_argument("--fields", type=Path, help="Successful tools/check-fields.sh output directory")
+    p.add_argument("--arena", type=Path, help="Include terminal and cargo exchanges and tools/check-arena.sh output")
     p.add_argument("--exercise", type=Path, help="Also verify equipment exchanges and tools/check-exercise.sh output")
     p.add_argument("--out", type=Path, required=True)
     args = p.parse_args()

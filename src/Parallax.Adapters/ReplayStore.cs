@@ -17,7 +17,8 @@ public sealed class ReplayError(string target, string expected, string actual, l
 
 public static class Product
 {
-    public const string Build = "pf-0.3.0-p5.1";
+    public const string Build = "pf-0.4.0-p6.1";
+    public const string ExerciseBuild = "pf-0.3.0-p5.1";
     public const string AnalysisBuild = "pf-0.2.0-p4.1";
     public const string PhaseBuild = "pf-0.2.0-p3.1";
     public const string EditorBuild = "pf-0.2.0-p2.1";
@@ -173,7 +174,7 @@ public sealed class ReplayStore
     private static MatchSession VerifyRecording(string folder)
     {
         var header = JsonData.Read<RecordingHeader>(ReadInside(folder, "match.json", DataLimit));
-        if (header.FormatVersion != 1 || header.Build is not (Product.Build or Product.AnalysisBuild or Product.MarkerBuild or Product.SurveyBuild or Product.EditorBuild or Product.PhaseBuild) || header.Ruleset != MarkerBoard.RuleId ||
+        if (header.FormatVersion != 1 || header.Build is not (Product.Build or Product.ExerciseBuild or Product.AnalysisBuild or Product.MarkerBuild or Product.SurveyBuild or Product.EditorBuild or Product.PhaseBuild) || header.Ruleset != MarkerBoard.RuleId ||
             header.MatchId == Guid.Empty || header.ParentId != null)
             throw new ReplayError("compatibility", Product.Build + "/" + MarkerBoard.RuleId, "unsupported");
 

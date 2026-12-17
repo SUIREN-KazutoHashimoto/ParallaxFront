@@ -1,5 +1,6 @@
 using Godot;
 using Parallax.App.Fields;
+using Parallax.Core.Fields;
 
 namespace Parallax.Client;
 
@@ -41,6 +42,17 @@ internal partial class FieldBoard
     // The display follows only already observed positions. Evaluate each segment from the clock,
     // without integrating wheel travel or angular velocity over renderer frames.
     private void Pose(Actor actor)
+    {
+        PoseBody(actor);
+        if (actor.Cargo != null) VehicleModels.PoseCargoKit(actor.Cargo);
+        if (actor.Kit == null) return;
+        float phase = (float)(elapsed % (ArenaReferee.Period / (double)FieldScenario.TickHz));
+        var receipt = actor.Receipt;
+        float hp = receipt == null ? 1 : (float)receipt.Hp / actor.Profile!.MaxHp;
+        VehicleModels.PoseArenaKit(actor.Kit, phase, hp, receipt?.LastCard ?? 0, hp <= 0);
+    }
+
+    private void PoseBody(Actor actor)
     {
         if (actor.Fraction < 1)
             actor.Fraction = Mathf.Clamp((float)(elapsed - actor.Departed) / actor.Seconds, 0, 1);

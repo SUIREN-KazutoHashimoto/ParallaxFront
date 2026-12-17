@@ -205,9 +205,9 @@ internal partial class FieldBoard
         Visit(follow);
     }
 
-    internal void DisplaySample(SurveyView sample, float fraction)
+    internal void DisplaySample(SurveyView sample, float fraction, string? subject = null)
     {
-        string focus = Following && selected != null ? selected : SampleSubject(sample.Tick);
+        string focus = subject ?? (Following && selected != null ? selected : SampleSubject(sample.Tick));
         Present(sample, focus, 1);
         rate = 0;
         elapsed = (sample.Tick + fraction) / (double)FieldScenario.TickHz;

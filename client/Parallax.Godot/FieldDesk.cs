@@ -55,6 +55,7 @@ internal partial class FieldDesk : Control
         panels = Add(this, new Control { MouseFilter = MouseFilterEnum.Ignore }, 0, 0, 1440, 900);
         Header();
         Toolbar();
+        BuildDuel();
         side = Card(panels, 1056, 96, 360, 780, Surface, Line);
         lower = Card(panels, 24, 716, 1016, 160, Surface, Line);
         strip = Text(this, "", 24, 835, 1392, 46, 16, White, Bold, Center);
@@ -108,7 +109,12 @@ internal partial class FieldDesk : Control
     {
         var light = scenario.Environment;
         var kind = scenario.Generation.Preset switch { "sea" => "海上", "ground" => "地上", _ => "統合" };
-        heading.Text = heading.TooltipText = name == "exercise" && content.Lock.Packs.Any(p => p.Id == "pf.exercise") ? "海峡合同演習" : name;
+        heading.Text = heading.TooltipText = name switch
+        {
+            "arena" when ArenaMap => "海峡模擬戦",
+            "exercise" when ExerciseMap => "海峡合同演習",
+            _ => name
+        };
         mapConditions.Text = $"{kind}    /    {light.Hour:00}:00   {Weather(light)}";
     }
 
@@ -141,14 +147,23 @@ internal partial class FieldDesk : Control
         follow = Button(p, "追従  F", 267, 10, 92, 39, () => board.Visit(true), 15);
         tags = Button(p, "ラベル", 367, 10, 90, 39, () =>
         {
-            board.ShowTags = !board.ShowTags;
+            board.SetLabels(!board.ShowTags);
             Paint(tags, board.ShowTags);
-            board.QueueRedraw();
-        }, 15);
+            RefreshDuel();
+        }, 15, tooltip: "名前・課題・競技用の表示を切り替えます。L キーで選択中の駒だけに絞れます。");
         Paint(tags, true);
         Button(p, "拡大  Tab", 465, 10, 114, 39, () => Expand(true), 15);
         skim = Button(p, "地表  G", 587, 10, 89, 39, board.Skim, 15, tooltip: "地表・海面からの高さを保って移動します。Q / E で高さ変更、G でもう一度自由に");
         cameraStatus = Text(p, "", 682, 9, 323, 40, 14, Mint, Mono, Right);
+    }
+
+    private void SetFocusLabels(bool enabled)
+    {
+        board.FocusLabels = enabled;
+        tags.Text = enabled ? "単体 L" : "ラベル";
+        board.SetLabels(true);
+        Paint(tags, true);
+        RefreshDuel();
     }
 
     private void CameraInfo()
@@ -189,6 +204,7 @@ internal partial class FieldDesk : Control
         panels.Visible = !value;
         strip.Visible = value && !clean;
         board.Clean = value && clean;
+        board.SetLabels(board.ShowTags);
         if (value) FitScreen(SpectatorRect(GetViewport()));
         else
         {
@@ -213,7 +229,8 @@ internal partial class FieldDesk : Control
         }
     }
 
-    private bool ExerciseMap => Draft.ScenarioId == "exercise" && content.Lock.Packs.Any(p => p.Id == "pf.exercise");
+    private bool ArenaMap => Draft.ScenarioId == "arena" && content.Lock.Packs.Any(p => p.Id == "pf.arena");
+    private bool ExerciseMap => ArenaMap || Draft.ScenarioId == "exercise" && content.Lock.Packs.Any(p => p.Id == "pf.exercise");
 
     private void Prepare(FieldContent candidate, bool reset = false)
     {
@@ -223,6 +240,7 @@ internal partial class FieldDesk : Control
         if (expanded) Expand(false);
         if (dialog != null) CloseDialog();
         setup = true;
+        ClearDuel();
         page = 0;
         content = candidate;
         game = preview;
@@ -334,6 +352,12 @@ internal partial class FieldDesk : Control
     {
         if (measuringView || input is not InputEventKey { Pressed: true, Echo: false } pressed) return;
         var key = pressed.Keycode;
+        if (loadoutPreview != null)
+        {
+            if (key == Key.Escape) DismissPreview();
+            GetViewport().SetInputAsHandled();
+            return;
+        }
         if (dialog != null) { if (key == Key.Escape && game.Status != Progress.PhasePending && analysis == null) CloseDialog(); return; }
         if (GetViewport().GuiGetFocusOwner() is LineEdit)
         {
@@ -363,6 +387,7 @@ internal partial class FieldDesk : Control
             case Key.H: Expand(!(expanded && board.Clean), true); break;
             case Key.F11: GetWindow().Mode = GetWindow().Mode == Window.ModeEnum.Fullscreen ? Window.ModeEnum.Windowed : Window.ModeEnum.Fullscreen; break;
             case Key.Home: board.Overview(); break;
+            case Key.L when !EditingMap: SetFocusLabels(!board.FocusLabels); break;
             case Key.R: board.Visit(false); break;
             case Key.F: if (board.Following) board.FreeCamera(); else board.Visit(true); break;
             case Key.Escape: if (expanded) Expand(false); break;

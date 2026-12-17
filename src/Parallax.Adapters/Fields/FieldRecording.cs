@@ -100,7 +100,7 @@ public sealed partial class FieldRecording
         foreach (var point in game.Checkpoints)
             Put(SnapshotPath(point), JsonData.Write(point), StateLimit);
         Put("checks.ndjson", OutputFiles.Lines(checks));
-        Put("events.ndjson", OutputFiles.Lines(game.Events), EventLimit);
+        PutEvents();
         Put("result.json", Result(game), InputLimit);
         var header = new RecordingHeader(3, Product.Build, FieldScenario.Rule, game.Id, game.Origin?.ParentId, files);
         OutputFiles.WriteNew(Inside(partial, "match.json"), JsonData.Write(header));
@@ -140,25 +140,24 @@ public sealed partial class FieldRecording
     {
         var header = JsonData.Read<RecordingHeader>(ReadInside(directory, "match.json", DataLimit));
         bool legacy = header.FormatVersion == 2 && header.Build is Product.SurveyBuild or Product.EditorBuild;
-        bool current = header.FormatVersion == 3 && header.Build is Product.Build or Product.AnalysisBuild or Product.PhaseBuild;
+        bool current = header.FormatVersion == 3 && header.Build is Product.Build or Product.ExerciseBuild or Product.AnalysisBuild or Product.PhaseBuild;
         if (!legacy && !current || header.Ruleset != FieldScenario.Rule || header.MatchId == Guid.Empty ||
-            header.ParentId != null && header.Build is not (Product.Build or Product.AnalysisBuild))
+            header.ParentId != null && header.Build is not (Product.Build or Product.ExerciseBuild or Product.AnalysisBuild))
             throw new ReplayError("compatibility", Product.Build + "/" + FieldScenario.Rule, "unsupported");
 
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        void CheckFile(string name, ReadOnlySpan<byte> bytes)
+        void CheckDigest(string name, string actual)
         {
             if (!header.Files.TryGetValue(name, out var expected) || expected == null || expected.Length != 64 ||
                 expected.Any(c => !char.IsAsciiHexDigitLower(c)))
                 throw new ReplayError(name, "SHA-256", "invalid or absent");
-            var actual = JsonData.Digest(bytes);
             if (actual != expected) throw new ReplayError(name, expected, actual);
             seen.Add(name);
         }
         byte[] Get(string name, int max = DataLimit)
         {
             var data = ReadInside(directory, name, max);
-            CheckFile(name, data);
+            CheckDigest(name, JsonData.Digest(data));
             return data;
         }
         static void Same(string name, ReadOnlySpan<byte> expected, ReadOnlySpan<byte> actual, long? tick = null)
@@ -176,7 +175,11 @@ public sealed partial class FieldRecording
         var initial = JsonData.Read<FieldInitial>(initialBytes);
         var content = new PackResolver(Inside(directory, "content")).ResolveField(profile, initial.Scenario);
         Same("mods.lock.json", config, JsonData.Write(content.Lock));
-        foreach (var (name, bytes) in content.Files) CheckFile("content/" + name, bytes.AsSpan());
+        foreach (var (name, bytes) in content.Files) CheckDigest("content/" + name, JsonData.Digest(bytes.AsSpan()));
+
+        if (header.Build != Product.Build && content.Draft.Roster.Any(u =>
+            u.Equipment?.At("arena") != null || u.Equipment?.At("pack") != null))
+            throw new ReplayError("compatibility", Product.Build + "/" + FieldScenario.Rule, "unsupported");
 
         var origin = header.ParentId == null ? null : JsonData.Read<FieldBranch>(Get("branch.json"));
         if (origin?.ParentId != header.ParentId)
@@ -221,7 +224,7 @@ public sealed partial class FieldRecording
             session.RestoreCheckpoints(restored);
         }
         if (lines.ReadLine() != null) throw new ReplayError("checks.ndjson", "end", "extra tick", session.Tick + 1);
-        Same("events.ndjson", Get("events.ndjson", EventLimit), OutputFiles.Lines(session.Events));
+        VerifyEvents(directory, session, CheckDigest);
         Same("result.json", Get("result.json", InputLimit), Result(session, legacy), session.Tick);
         if (header.Files.Count != seen.Count) throw new ReplayError("match.json", "known files", "extra");
         return session;

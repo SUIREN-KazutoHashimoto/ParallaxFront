@@ -6,6 +6,7 @@ namespace Parallax.Client;
 
 internal partial class FieldBoard
 {
+    public bool FocusLabels { get; set; }
     private readonly List<Rect2> occupied = [];
     private static readonly Vector2[] Anchors = [new(21, -56), new(-116, -56), new(21, 21), new(-116, 21),
         new(41, -98), new(-154, -98), new(-136, 66), new(36, 66), new(-48, -134), new(-48, 101)];
@@ -88,10 +89,11 @@ internal partial class FieldBoard
         DrawEditor();
         if (!ShowTags) return;
 
+        bool minimal = FocusLabels && !Painting && Editing == null;
         bool overview = Rig.Mode == CameraMode.Overview;
         var bounds = new Rect2(Vector2.Zero, Size);
         occupied.Clear();
-        foreach (var task in view.OpenTasks)
+        foreach (var task in minimal ? [] : view.OpenTasks)
         {
             Vector2 pixel = Project(task.X, task.Z);
             if (!bounds.HasPoint(pixel)) continue;
@@ -103,10 +105,10 @@ internal partial class FieldBoard
             if (task.Kind == "bonus") DrawCircle(pixel, 3, Gold);
         }
 
-        DrawCrowds(bounds);
+        if (!minimal) DrawCrowds(bounds);
         foreach (var unit in view.Units.OrderByDescending(u => u.Id == selected))
         {
-            if (grouped.Contains(unit.Id)) continue;
+            if (grouped.Contains(unit.Id) || minimal && unit.Id != selected) continue;
             var actor = actors[unit.Id];
             var p = actor.Model.Position;
             var anchor = p + Vector3.Up * (actor.Shape switch
@@ -138,6 +140,15 @@ internal partial class FieldBoard
                 DrawStyleBox(Style(active ? accent : new Color("101712e8"), accent, 3), box);
                 DrawString(Bold, box.Position + new Vector2(2, 20), $"{Short(unit.Id, 5)}  {LayerName(unit.Layer)}",
                     HorizontalAlignment.Center, 92, 14, active ? Ink : accent);
+                if (actor.Receipt is { } receipt && actor.Profile is { } profile)
+                {
+                    var start = box.Position + new Vector2(5, 26);
+                    DrawLine(start, start + new Vector2(86, 0), Ink, 3);
+                    if (receipt.Hp > 0)
+                        DrawLine(start, start + new Vector2(86f * receipt.Hp / profile.MaxHp, 0),
+                            receipt.Hp * 3 <= profile.MaxHp ? Red : active ? White : Mint, 2);
+                    else DrawLine(start, start + new Vector2(86, 0), Red, 2);
+                }
                 break;
             }
         }

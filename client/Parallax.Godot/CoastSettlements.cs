@@ -16,6 +16,46 @@ internal static partial class CoastSettlements
     {
         public readonly HashSet<Vector2I> Lots = [];
         public readonly HashSet<(Vector2I, Vector2I)> Lanes = [];
+        public readonly List<Aabb> Roofs = [];
+    }
+
+    // Raise the spectator's orbit only where a cottage would cover the selected model.
+    // The eased border is spatial so a paused view, a seek and live follow agree.
+    public static Vector3 FrameAboveRoofs(Archipelago map, Vector3 anchor, Vector3 eye)
+    {
+        if (!Reservations.TryGetValue(map, out var area) || area.Roofs.Count == 0) return eye;
+        var offset = eye - anchor;
+        var planar = offset with { Y = 0 };
+        float reach = planar.Length();
+        if (reach < .1f) return eye;
+        float original = Mathf.Atan2(offset.Y, reach), tilt = original;
+        float border = Mathf.Clamp(reach * .46f, 1.6f, 5.6f);
+        int steps = Mathf.CeilToInt(reach / .45f);
+        foreach (var house in area.Roofs)
+        {
+            var lo = house.Position;
+            var hi = house.End;
+            if (Mathf.Min(anchor.Y, eye.Y) > hi.Y + 1 || Mathf.Max(anchor.Y, eye.Y) < lo.Y ||
+                Mathf.Min(anchor.X, eye.X) > hi.X + border || Mathf.Max(anchor.X, eye.X) < lo.X - border ||
+                Mathf.Min(anchor.Z, eye.Z) > hi.Z + border || Mathf.Max(anchor.Z, eye.Z) < lo.Z - border) continue;
+            float nearest = ((anchor.Clamp(lo, hi) - anchor) with { Y = 0 }).Length();
+            for (int i = 1; i <= steps; i++)
+            {
+                float t = i / (float)steps;
+                var p = anchor + planar * t;
+                float dx = p.X - Mathf.Clamp(p.X, lo.X, hi.X);
+                float dz = p.Z - Mathf.Clamp(p.Z, lo.Z, hi.Z);
+                float gap = Mathf.Sqrt(dx * dx + dz * dz);
+                if (gap >= border) continue;
+                float required = Mathf.Atan2(hi.Y + .52f - anchor.Y, Mathf.Max(nearest, reach * t));
+                tilt = Mathf.Max(tilt, Mathf.Lerp(required, original, Mathf.SmoothStep(.35f, border, gap)));
+            }
+        }
+        if (tilt <= original) return eye;
+        // Retain the requested heading and zoom. Shorten the horizontal offset to avoid
+        // looking farther past the subject or swinging the lens into the next house.
+        float span = Mathf.Min(reach, offset.Length() * Mathf.Cos(tilt));
+        return anchor + planar * (span / reach) + Y * (span * Mathf.Tan(tilt));
     }
 
     public static bool Cleared(Archipelago world, float x, float z)
@@ -40,7 +80,7 @@ internal static partial class CoastSettlements
         var rng = new Random(s.Seed ^ 0x526f6164);
         var area = new Clearings();
         Reservations.AddOrUpdate(terrain, area);
-        var builder = new Builder(terrain, rng);
+        var builder = new Builder(terrain, rng, area.Roofs);
         Dictionary<Vector2I, Lot> plots = [];
         List<Landing> beaches = [];
         // R is the crop variety. GB store the half-width and half-depth of a foundation in 1/32 m.

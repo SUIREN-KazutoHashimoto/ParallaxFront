@@ -209,7 +209,9 @@ public partial class Main
         var footer = setupFooter = Card(root, 24, 714, 1040, 162, Surface, Line);
         Text(footer, "勝利条件", 30, 18, 300, 32, 17, Mint, Bold);
         goal = Text(footer, "", 30, 57, 570, 38, 21, White, Bold);
-        Button(footer, "合同演習   →", 605, 12, 170, 41, () => Guard(() => EnterFields("exercise")), 16, true,
+        arenaEnter = Button(footer, "模擬戦   →", 422, 12, 170, 41, () => Guard(() => EnterFields("arena")), 16, true,
+            tooltip: "9種類のユニットに装備を付けて、3秒ごとのカード対戦を観戦します");
+        Button(footer, "合同演習   →", 605, 12, 170, 41, () => Guard(() => EnterFields("exercise")), 16,
             tooltip: "海峡で9種類を観戦します。初期配置から装備と予算を変更できます");
         Button(footer, "広域マップ", 605, 60, 170, 41, () => Guard(EnterFields), 16,
             tooltip: "陸と海を生成して観戦する");

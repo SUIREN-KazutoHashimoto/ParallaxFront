@@ -117,12 +117,14 @@
       "properties": {
         "part": {"const": "rig"},
         "children": {
-          "type": "array", "maxItems": 3,
-          "items": {"oneOf": [{"$ref": "#/$defs/link"}, {"$ref": "#/$defs/chart"}, {"$ref": "#/$defs/trim"}]},
+          "type": "array", "maxItems": 5,
+          "items": {"oneOf": [{"$ref": "#/$defs/link"}, {"$ref": "#/$defs/chart"}, {"$ref": "#/$defs/trim"}, {"$ref": "#/$defs/arena"}, {"$ref": "#/$defs/pack"}]},
           "allOf": [
             {"contains": {"$ref": "#/$defs/link"}, "minContains": 0, "maxContains": 1},
             {"contains": {"$ref": "#/$defs/chart"}, "minContains": 0, "maxContains": 1},
-            {"contains": {"$ref": "#/$defs/trim"}, "minContains": 0, "maxContains": 1}
+            {"contains": {"$ref": "#/$defs/trim"}, "minContains": 0, "maxContains": 1},
+            {"contains": {"$ref": "#/$defs/arena"}, "minContains": 0, "maxContains": 1},
+            {"contains": {"$ref": "#/$defs/pack"}, "minContains": 0, "maxContains": 1}
           ]
         }
       }
@@ -155,6 +157,72 @@
           }
         }
       ]
+    },
+    "arena": {
+      "type": "object", "additionalProperties": false, "required": ["part", "children"],
+      "properties": {
+        "part": {"enum": ["arena-01", "arena-02", "arena-03", "arena-04", "arena-05", "arena-06", "arena-07", "arena-08", "arena-09", "arena-10"]},
+        "children": {
+          "type": "array", "maxItems": 4,
+          "items": {"oneOf": [{"$ref": "#/$defs/deck"}, {"$ref": "#/$defs/arenaCell"}, {"$ref": "#/$defs/vest"}, {"$ref": "#/$defs/mind"}]},
+          "allOf": [
+            {"contains": {"$ref": "#/$defs/deck"}, "minContains": 0, "maxContains": 1},
+            {"contains": {"$ref": "#/$defs/arenaCell"}, "minContains": 0, "maxContains": 1},
+            {"contains": {"$ref": "#/$defs/vest"}, "minContains": 0, "maxContains": 1},
+            {"contains": {"$ref": "#/$defs/mind"}, "minContains": 0, "maxContains": 1}
+          ]
+        }
+      }
+    },
+    "deck": {
+      "type": "object", "additionalProperties": false, "required": ["part", "children"],
+      "properties": {
+        "part": {"enum": ["deck-01", "deck-02", "deck-03", "deck-04", "deck-05", "deck-06", "deck-07", "deck-08", "deck-09", "deck-10"]},
+        "children": {"type": "array", "maxItems": 1, "items": {"$ref": "#/$defs/charm"}}
+      }
+    },
+    "charm": {
+      "$ref": "#/$defs/leaf",
+      "properties": {"part": {"enum": ["charm-01", "charm-02", "charm-03", "charm-04", "charm-05", "charm-06", "charm-07", "charm-08", "charm-09", "charm-10"]}}
+    },
+    "arenaCell": {
+      "$ref": "#/$defs/leaf",
+      "properties": {"part": {"enum": ["cell-01", "cell-02", "cell-03", "cell-04", "cell-05", "cell-06", "cell-07", "cell-08", "cell-09", "cell-10"]}}
+    },
+    "vest": {
+      "$ref": "#/$defs/leaf",
+      "properties": {"part": {"enum": ["vest-01", "vest-02", "vest-03", "vest-04", "vest-05", "vest-06", "vest-07", "vest-08", "vest-09", "vest-10"]}}
+    },
+    "mind": {
+      "$ref": "#/$defs/leaf",
+      "properties": {"part": {"enum": ["mind-01", "mind-02", "mind-03", "mind-04", "mind-05", "mind-06", "mind-07", "mind-08", "mind-09", "mind-10"]}}
+    },
+    "pack": {
+      "type": "object", "additionalProperties": false, "required": ["part", "children"],
+      "properties": {
+        "part": {"enum": ["pack-01", "pack-02", "pack-03", "pack-04", "pack-05", "pack-06", "pack-07", "pack-08", "pack-09", "pack-10"]},
+        "children": {
+          "type": "array", "maxItems": 3,
+          "items": {"oneOf": [{"$ref": "#/$defs/roll"}, {"$ref": "#/$defs/supply"}, {"$ref": "#/$defs/cover"}]},
+          "allOf": [
+            {"contains": {"$ref": "#/$defs/roll"}, "minContains": 0, "maxContains": 1},
+            {"contains": {"$ref": "#/$defs/supply"}, "minContains": 0, "maxContains": 1},
+            {"contains": {"$ref": "#/$defs/cover"}, "minContains": 0, "maxContains": 1}
+          ]
+        }
+      }
+    },
+    "roll": {
+      "$ref": "#/$defs/leaf",
+      "properties": {"part": {"enum": ["roll-01", "roll-02", "roll-03", "roll-04", "roll-05", "roll-06", "roll-07", "roll-08", "roll-09", "roll-10"]}}
+    },
+    "supply": {
+      "$ref": "#/$defs/leaf",
+      "properties": {"part": {"enum": ["supply-01", "supply-02", "supply-03", "supply-04", "supply-05", "supply-06", "supply-07", "supply-08", "supply-09", "supply-10"]}}
+    },
+    "cover": {
+      "$ref": "#/$defs/leaf",
+      "properties": {"part": {"enum": ["cover-01", "cover-02", "cover-03", "cover-04", "cover-05", "cover-06", "cover-07", "cover-08", "cover-09", "cover-10"]}}
     },
     "leaf": {
       "type": "object", "additionalProperties": false, "required": ["part", "children"],

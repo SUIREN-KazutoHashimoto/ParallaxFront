@@ -31,6 +31,7 @@ public partial class Main : Node
     private double noticeSeconds;
     private long lastUpdate;
 
+    private Button arenaEnter = null!;
     private FieldDesk? fieldDesk;
 
     private void EnterFields() => EnterFields("integrated");
@@ -75,7 +76,7 @@ public partial class Main : Node
         Rect(root, 0, 0, 1440, 900, Ink);
         string? evidence = null;
 #if DEBUG
-        if (OS.GetCmdlineUserArgs() is ["--check-ui" or "--flight-preview" or "--check-exercise"
+        if (OS.GetCmdlineUserArgs() is ["--check-ui" or "--check-arena" or "--arena-stills" or "--arena-film" or "--flight-preview" or "--check-exercise"
             or "--exercise-film" or "--exercise-stills" or "--check-fields" or "--field-flight" or "--field-stills", var folder])
         {
             evidence = Path.GetFullPath(folder);
@@ -119,7 +120,13 @@ public partial class Main : Node
 #if DEBUG
             if (evidence != null)
             {
-                if (OS.GetCmdlineUserArgs()[0] == "--flight-preview") CaptureFlight(evidence);
+                if (OS.GetCmdlineUserArgs()[0] == "--check-arena") CheckArenaMenu(evidence);
+                else if (OS.GetCmdlineUserArgs()[0] is "--arena-stills" or "--arena-film")
+                {
+                    EnterFields("arena");
+                    fieldDesk!.CaptureArena(evidence, OS.GetCmdlineUserArgs()[0] == "--arena-stills");
+                }
+                else if (OS.GetCmdlineUserArgs()[0] == "--flight-preview") CaptureFlight(evidence);
                 else if (OS.GetCmdlineUserArgs()[0] is "--field-flight" or "--field-stills" or "--check-exercise"
                     or "--exercise-film" or "--exercise-stills" or "--check-fields")
                 {

@@ -23,7 +23,7 @@ public static class FieldGear
     public const int MaxBudget = 1_000_000;
     public static ImmutableArray<GearPart> Parts { get; } =
     [
-        new("rig", "root", 0, ["link", "map", "trim"]),
+        new("rig", "root", 0, ["link", "map", "trim", "arena", "pack"]),
         new("radio", "link", 6, ["channel"]),
         new("courier", "link", 2, ["channel"]),
         new("all", "channel", 5, []),
@@ -33,7 +33,9 @@ public static class FieldGear
         new("stripe", "trim", 1, []),
         new("pennant", "trim", 3, ["badge"]),
         new("sun", "badge", 2, []),
-        new("wave", "badge", 2, [])
+        new("wave", "badge", 2, []),
+        .. ArenaGear.Parts,
+        .. CargoGear.Parts
     ];
     private static readonly Dictionary<string,GearPart> Index = Parts.ToDictionary(p => p.Id, StringComparer.Ordinal);
     public static GearPart Spec(string part) => Index[part];
@@ -41,7 +43,7 @@ public static class FieldGear
     public static GearNode Loadout(FieldUnit unit) => unit.Equipment ?? Default;
     public static int Budget(FieldTeam team) => team.Budget ?? LegacyBudget;
 
-    // The slot graph is acyclic. No valid tree can be deeper than rig / link / channel.
+    // The slot graph is acyclic. No valid tree can be deeper than rig / arena / deck / charm.
     public static bool Valid(GearNode? node, string slot = "root")
     {
         if (node?.Part == null || !Index.TryGetValue(node.Part, out var spec) ||

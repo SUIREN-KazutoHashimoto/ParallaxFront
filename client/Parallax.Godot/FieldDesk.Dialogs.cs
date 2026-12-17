@@ -26,6 +26,7 @@ internal partial class FieldDesk
 
     private void CloseDialog()
     {
+        DismissPreview();
         StopPlanning();
         board.BlockInput = false;
         if (dialog == null) return;
@@ -67,7 +68,12 @@ internal partial class FieldDesk
             Text(p, Short(string.Join("  /  ", content.Lock.Packs.Select(k => $"{k.Id} {k.Version}")), 73),
                 28, 533, 735, 51, 15, Mint, Mono);
             foreach (var option in Presets)
-                Row(option == "exercise" ? "合同演習     pf.exercise  /  exercise" : "標準     pf.survey  /  " + option, () => Prepare(library.BuiltIn(option), true));
+                Row(option switch
+                {
+                    "exercise" => "合同演習     pf.exercise  /  exercise",
+                    "arena" => "海峡模擬戦     pf.arena  /  arena",
+                    _ => "標準     pf.survey  /  " + option
+                }, () => Prepare(library.BuiltIn(option), true));
         }
         foreach (string path in entries.Take(500))
         {

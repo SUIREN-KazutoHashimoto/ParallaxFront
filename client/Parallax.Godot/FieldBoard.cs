@@ -12,6 +12,10 @@ internal partial class FieldBoard : SpectatorViewport
     {
         public readonly Node3D Model = model;
         public readonly Color Accent = color;
+        public Node3D? Kit, Cargo;
+        public GearNode? Terminal, Bag;
+        public ArenaProfile? Profile;
+        public ArenaState? Receipt;
         public readonly string Layer = layer, Shape = shape, Badge = badge;
         public Vector3 Start, Target, CellCenter;
         public readonly ShaderMaterial? Effect = effect;
@@ -41,7 +45,14 @@ internal partial class FieldBoard : SpectatorViewport
     public event Action<int, int, bool>? Stroke;
     public event Action? EndStroke;
     public bool Painting { get; set; }
-    public bool ShowTags { get; set; } = true;
+    public bool ShowTags { get; private set; } = true;
+    public void SetLabels(bool enabled)
+    {
+        ShowTags = enabled;
+        foreach (var actor in actors.Values)
+            if (actor.Kit != null) actor.Kit.Visible = ShowTags && !Clean;
+        QueueRedraw();
+    }
     public bool Underwater => camera.Environment != null;
     public string[] VisibleIds => [.. actors.Where(kv => kv.Value.Model.Visible).Select(kv => kv.Key)];
     public static string LayerName(string layer) => layer switch
@@ -99,20 +110,36 @@ internal partial class FieldBoard : SpectatorViewport
         actors.Remove(id);
     }
 
-    private Actor Resolve(SurveyUnit unit, GearNode? trim)
+    private Actor Resolve(SurveyUnit unit, GearNode? rig)
     {
+        var trim = rig?.At("trim");
+        var terminal = rig?.At("arena");
+        var bag = rig?.At("pack");
         string shape = shapes[unit.Type];
         string badge = trim?.At("badge")?.Part ?? trim?.Part ?? "";
         Color team = colors.GetValueOrDefault(unit.Team, White);
         if (actors.TryGetValue(unit.Id, out var actor))
         {
-            if (actor.Shape == shape && actor.Accent == team && actor.Badge == badge) return actor;
+            if (actor.Shape == shape && actor.Accent == team && actor.Badge == badge && actor.Terminal == terminal && actor.Bag == bag) return actor;
             Remove(unit.Id);
         }
         var model = VehicleModels.Create(shape, unit.Layer, badge, team, terrain, out var effect);
         scene.AddChild(model);
         model.Visible = false;
-        return actors[unit.Id] = new Actor(model, unit.Layer, shape, badge, team, effect);
+        actor = new Actor(model, unit.Layer, shape, badge, team, effect) { Terminal = terminal, Bag = bag };
+        if (bag != null && CargoGear.Profile(rig!) is { } cargo)
+        {
+            actor.Cargo = VehicleModels.CargoKit(shape, cargo.Pack, cargo.Roll, cargo.Supply, cargo.Cover);
+            model.AddChild(actor.Cargo);
+        }
+        if (terminal != null && ArenaGear.Profile(rig!) is { } profile)
+        {
+            actor.Profile = profile;
+            actor.Kit = VehicleModels.ArenaKit(shape, team, profile.Style, profile.Accent);
+            actor.Kit.Visible = ShowTags && !Clean;
+            model.AddChild(actor.Kit);
+        }
+        return actors[unit.Id] = actor;
     }
 
     public void Present(SurveyView next, string? selection, float speed)
@@ -136,7 +163,8 @@ internal partial class FieldBoard : SpectatorViewport
         for (int i = 0; i < next.Units.Length; i++)
         {
             var unit = next.Units[i];
-            var actor = Resolve(unit, next.Equipment.IsEmpty ? null : next.Equipment[i].At("trim"));
+            var actor = Resolve(unit, next.Equipment.IsEmpty ? null : next.Equipment[i]);
+            actor.Receipt = unit.Arena;
             // Derive the pose from this view even after a seek or a change of audience.
             float yaw = next.Headings.IsEmpty ? 0 : next.Headings[i] switch
             {
@@ -227,7 +255,7 @@ internal partial class FieldBoard : SpectatorViewport
             elapsed = Math.Min(elapsed + dt, (view.Tick + 1) / (double)FieldScenario.TickHz);
             foreach (var (id, actor) in actors)
             {
-                if (!actor.Model.Visible || actor.Shape == "truck" && actor.Fraction >= 1) continue;
+                if (!actor.Model.Visible || actor.Shape == "truck" && actor.Fraction >= 1 && actor.Kit == null) continue;
                 // On large boards distant machinery only needs the poses submitted by Present.
                 if (actors.Count > 32 && id != selected && camera.Position.DistanceSquaredTo(actor.Target) > 22500)
                     continue;

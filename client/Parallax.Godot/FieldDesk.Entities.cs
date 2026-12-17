@@ -156,7 +156,7 @@ internal partial class FieldDesk
         // New built-ins become part of the saved catalog only on an actual addition or change.
         // Preserve mod-owned IDs and the exact bytes of untouched legacy drafts.
         editCatalog = Editing.UnitCatalog.ToArray();
-        if (!slotMode && editCatalog.Length < 128 && source.Lock.Packs.All(p => p.Id is "pf.base" or "pf.survey" or "pf.exercise"))
+        if (!slotMode && editCatalog.Length < 128 && source.Lock.Packs.All(p => p.Id is "pf.base" or "pf.survey" or "pf.exercise" or "pf.arena"))
         {
             additionalTypes ??= library.BuiltIn("exercise").Draft.UnitCatalog.Where(t => t.NameKey.StartsWith("pf.exercise:", StringComparison.Ordinal)).ToArray();
             editCatalog = [.. editCatalog.Concat(additionalTypes.Where(t => !Editing.UnitCatalog.Any(e => e.Id == t.Id))).Take(128)];

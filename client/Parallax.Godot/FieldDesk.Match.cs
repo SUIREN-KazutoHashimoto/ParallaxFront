@@ -15,6 +15,9 @@ internal partial class FieldDesk
 {
     private readonly List<Button> audienceButtons = [];
     private readonly Label[] history = new Label[5];
+    private Button priorHand = null!, nextHand = null!;
+    private Label matchKeys = null!;
+    private string defaultKeys = "";
     private Label actor = null!, reason = null!, information = null!, timer = null!, notices = null!;
     private Button toggle = null!, step = null!, normal = null!, fast = null!, last = null!;
     private Button compareFromResult = null!;
@@ -166,6 +169,7 @@ internal partial class FieldDesk
         Text(side, "直近のイベント", 20, 484, 320, 40, 19, White, Bold);
         for (int i = 0; i < history.Length; i++)
             history[i] = Text(side, "", 20, 539 + 43 * i, 320, 38, 15, i == 4 ? Mint : Muted);
+        BuildArenaPanel();
         toggle = Button(lower, "一時停止", 19, 19, 152, 51, Toggle, 17, true);
         step = Button(lower, "1 tick   →", 184, 19, 115, 51, Step, 16);
         normal = Button(lower, "×1", 315, 19, 74, 51, () => Speed(1));
@@ -191,7 +195,26 @@ internal partial class FieldDesk
         var keys = game.IsReplay
             ? "Space  停止・再開    ← →  1 tick    T  再生位置    PgUp / PgDn  駒を選択    右ドラッグ  見回す    H  表示切替"
             : "Space  停止・再開     →  1 tick     PgUp / PgDn  駒を選択     右ドラッグ  見回す     Q / E  上下     H  表示切替";
-        Text(lower, keys, 21, 115, 975, 34, 15);
+        defaultKeys = keys;
+        matchKeys = Text(lower, keys, 21, 115, 975, 34, 15);
+        priorHand = Button(lower, "前の判定", 744, 114, 119, 35, () => MoveRound(false), 14);
+        nextHand = Button(lower, "次の判定", 873, 114, 120, 35, () => MoveRound(true), 14);
+    }
+
+    private void MoveRound(bool forward)
+    {
+        const int period = ArenaReferee.Period;
+        if (game.IsReplay)
+        {
+            long destination = forward ? (game.Tick / period + 1) * period : Math.Max(0, (game.Tick - 1) / period * period);
+            Seek(destination);
+            return;
+        }
+        if (!forward || game.Result != null || game.Status == Progress.PhasePending) return;
+        game.Pause();
+        long target = (game.Tick / period + 1) * period;
+        while (game.Tick < target && game.Status == Progress.Paused) game.SingleStep();
+        Arrived(); // A policy prompt or a finished game can precede the requested round.
     }
 
     private static string Describe(string code) => code switch
@@ -200,6 +223,7 @@ internal partial class FieldDesk
         "point" => "得点", "score" => "目標点に到達", "time" => "時間終了",
         "no-chart" => "地図端末なし・待機", "no-task" => "対応する課題を待機", "unreachable" => "行動領域外で待機",
         "not-ready" => "始動時刻を待機", "at-known" => "課題の位置に到着", "toward-known" => "受信した課題へ移動",
+        _ when code.StartsWith("arena-", StringComparison.Ordinal) => ArenaOutcome(code[6..]),
         _ when code.StartsWith("policy-", StringComparison.Ordinal) => "方針   " + Resolution(code[7..]),
         _ => code
     };
@@ -228,6 +252,14 @@ internal partial class FieldDesk
             var text = e.Reason == "point" ? $"+{e.Points} 点" : Describe(e.Reason);
             history[i].Text = $"T{e.Tick:000}   {who}    {text}";
         }
+        ShowReceipt(u, kit);
+        RefreshDuel();
+        bool arena = arenaToggle.Visible;
+        priorHand.Visible = arena && game.IsReplay;
+        priorHand.Disabled = game.Tick == 0;
+        nextHand.Visible = arena;
+        nextHand.Disabled = game.Result != null || game.Status == Progress.PhasePending;
+        matchKeys.Text = arena ? "Space  停止・再開    →  1 tick    PgUp / PgDn  駒を選択    L  単体ラベル    H  表示切替" : defaultKeys;
         toggle.Text = game.Result != null ? game.IsReplay ? "先頭から再生" : "結果を見る" :
             game.Status == Progress.Running ? "一時停止" : "再開";
         step.Disabled = game.Status != Progress.Paused;
@@ -252,9 +284,10 @@ internal partial class FieldDesk
         if (result == null) return;
         var p = Modal(result.Winner == null ? "引き分け" : $"{Short(result.Winner, 20)}   勝利",
             $"{Describe(result.Reason)}    /    tick {result.Tick}    /    {result.Tick * .1:0.0} 秒", 746, 558);
-        Text(p, string.Join("\n", game.State.Teams.OrderByDescending(t => t.Score)
-            .Select((t, i) => $"{game.State.Teams.Count(o => o.Score > t.Score) + 1}     {Short(t.Id, 10)}    {t.Score} 点    {Policy(t.Policy)}")),
-            34, 102, 433, 216, game.State.Teams.Length > 6 ? 14 : 18, White, Bold);
+        Text(p, string.Join("\n", view.Teams.OrderByDescending(t => t.Score).Select(Standing)),
+            34, 102, 433, 216, view.Teams.Length > 6 ? 14 : 17, White, Bold);
+        if (view.Units.Any(u => u.Arena != null))
+            Button(p, "模擬戦績", 478, 149, 236, 46, ArenaStandings, 15);
         if (game.Inputs.Count > 0)
             showPolicies = Button(p, $"方針の履歴   {game.Inputs.Count} 回", 478, 259, 236, 46, () => PolicyHistory(), 15);
         if (game.IsReplay) compareFromResult = Button(p, "試合を比較", 478, 204, 236, 46, () => Guard(ChooseComparison), 15);

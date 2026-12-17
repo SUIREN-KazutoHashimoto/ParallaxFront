@@ -103,17 +103,21 @@ def compare(line, fields):
     return dict(passed=True, displays=displays, line=clips, fields=world, referenceTraces=traces)
 
 
-def exercise_records(folder, build):
+def course_records(folder, build, mode):
     records = {}
     for manifest in (folder / "user/fields").glob("*/match.json"):
         meta, game = read(manifest), manifest.parent
-        require(meta["build"] == build and meta["ruleset"] == "survey-v1", "Unexpected exercise build")
+        require(meta["build"] == build and meta["ruleset"] == "survey-v1", f"Unexpected {mode} build")
         scenario = read(game / "initial.json")["scenario"]
-        require(scenario["scenarioId"] == "exercise", "Expected the exercise scenario")
+        require(scenario["scenarioId"] == mode, f"Expected the {mode} scenario")
         unit, = (u for u in scenario["roster"] if u["id"] == "A1")
-        chart = any(p["part"] == "chart" for p in unit["equipment"]["children"])
-        key = "withChart" if chart else "withoutChart"
-        require(key not in records, "Duplicate exercise loadout")
+        root = {p["part"] for p in unit["equipment"]["children"]}
+        if mode == "arena":
+            require({"arena-01", "pack-02"} <= root, "A1 does not have the standard kit")
+            key = "arena"
+        else:
+            key = "withChart" if "chart" in root else "withoutChart"
+        require(key not in records, f"Duplicate {mode} loadout")
         # Only read local files from the game folder. Never resolve a path supplied by a manifest.
         checksums = {p.relative_to(game).as_posix(): sha256(p.read_bytes()).hexdigest()
                      for p in game.rglob("*") if p.is_file() and p != manifest}
@@ -124,25 +128,28 @@ def exercise_records(folder, build):
         records[key] = dict(files=checksums, result=result,
                             events=len((game / "events.ndjson").read_bytes().splitlines()),
                             checks=len((game / "checks.ndjson").read_bytes().splitlines()))
-    require(len(records) == 2, "Both exercise loadouts are required")
+    require(len(records) == (1 if mode == "arena" else 2), f"Missing {mode} loadout")
     return records
 
 
-def compare_exercise(folders, build):
-    reports = [read(folder / "exercise.json") for folder in folders]
-    require(reports[0] == reports[1] and reports[0]["checks"], "Exercise checks or result differ")
-    records = [exercise_records(folder, build) for folder in folders]
-    require(records[0] == records[1], "Different exercise inputs, checkpoints, events or outcomes")
+def compare_course(folders, build, mode):
+    reports = [read(folder / f"{mode}.json") for folder in folders]
+    count = 33 if mode == "arena" else 19
+    if mode == "arena":
+        require(reports[0]["build"] == build, "Different arena build")
+    require(reports[0] == reports[1] and reports[0]["checks"], f"{mode} checks or result differ")
+    records = [course_records(folder, build, mode) for folder in folders]
+    require(records[0] == records[1], f"Different {mode} inputs, checkpoints, events or outcomes")
     names = [{p.name for p in folder.glob("*.png")} for folder in folders]
-    require(len(names[0]) == 19 and names[0] == names[1], "Expected 19 corresponding exercise screenshots")
+    require(len(names[0]) == count and names[0] == names[1], f"Expected {count} corresponding {mode} screenshots")
     pairs = {}
     for name in sorted(names[0]):
-        require(Path(name).stem in reports[0]["checks"], "Missing exercise screenshot assertion")
+        require(Path(name).stem in reports[0]["checks"], f"Missing {mode} screenshot assertion")
         (size, a), (other, b) = [image(folder / name) for folder in folders]
-        require(size == other == (1280, 800), "Inconsistent exercise image size")
+        require(size == other == (1280, 800), f"Inconsistent {mode} image size")
         pairs[name] = [a, b]
     for i in range(2):
-        require(len({d[i] for d in pairs.values()}) == len(pairs), "Duplicate exercise image")
+        require(len({d[i] for d in pairs.values()}) == len(pairs), f"Duplicate {mode} image")
     return dict(checks=len(reports[0]["checks"]), screens=len(pairs), imageSha256=pairs,
                 identicalPngFiles=sum(a == b for a, b in pairs.values()), recordings=records[0])
 
@@ -151,13 +158,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for mode in ("line", "fields"):
         parser.add_argument("--" + mode, nargs=2, type=Path, required=True, metavar=("FIRST", "SECOND"))
-    parser.add_argument("--exercise", nargs=2, type=Path, metavar=("FIRST", "SECOND"))
+    for mode in ("exercise", "arena"):
+        parser.add_argument("--" + mode, nargs=2, type=Path, metavar=("FIRST", "SECOND"))
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     try:
         report = compare(args.line, args.fields)
-        if args.exercise:
-            report["exercise"] = compare_exercise(args.exercise, report["fields"]["build"])
+        for mode in ("exercise", "arena"):
+            if folders := getattr(args, mode):
+                report[mode] = compare_course(folders, report["fields"]["build"], mode)
         with args.out.open("x", encoding="utf8") as stream:
             json.dump(report, stream, indent=2)
             stream.write("\n")
@@ -169,9 +178,10 @@ def main():
               f"{group['identicalViewFiles']} identical JSON files, {group['identicalPngFiles']} identical PNGs")
     if report["fields"]["views"]["export.png"]["savedDraft"]["independentIds"]:
         print("export.json differs only in the Save As ID. Both saved coast drafts verified.")
-    if args.exercise:
-        group = report["exercise"]
-        print(f"exercise: {group['checks']} checks, {group['screens']} screens, both loadouts reproduced")
+    for mode in ("exercise", "arena"):
+        if group := report.get(mode):
+            print(f"{mode}: {group['checks']} checks, {group['screens']} screens, "
+                  f"{len(group['recordings'])} recording(s) reproduced")
 
 
 if __name__ == "__main__":

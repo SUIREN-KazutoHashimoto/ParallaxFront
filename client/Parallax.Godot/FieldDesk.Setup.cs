@@ -11,7 +11,7 @@ namespace Parallax.Client;
 
 internal partial class FieldDesk
 {
-    private static readonly string[] Presets = ["ground", "sea", "integrated", "exercise"];
+    private static readonly string[] Presets = ["ground", "sea", "integrated", "exercise", "arena"];
     private readonly List<Button> presets = [], rosterButtons = [];
     private readonly Dictionary<string, LineEdit> settings = new(StringComparer.Ordinal);
     private Label summary = null!, selection = null!, detail = null!, pageNumber = null!, conditions = null!;
@@ -89,14 +89,14 @@ internal partial class FieldDesk
         for (int n = 0; n < Presets.Length; n++)
         {
             int i = n;
-            var b = Button(body, new[] { "地上", "海上", "統合", "合同演習" }[i], i * 76, 9, i == 3 ? 92 : 70, 41, () => Guard(() =>
+            var b = Button(body, new[] { "地上", "海上", "統合", "演習", "模擬戦" }[i], i * 62, 9, i == 4 ? 72 : 56, 41, () => Guard(() =>
             {
-                if (exercise && Presets[i] == "exercise") return;
-                if (exercise || Presets[i] == "exercise") Prepare(library.BuiltIn(Presets[i]), true);
+                if (exercise && Presets[i] == Draft.ScenarioId) return;
+                if (exercise || Presets[i] is "exercise" or "arena") Prepare(library.BuiltIn(Presets[i]), true);
                 else if (Draft.Generation.Preset != Presets[i]) Generate(Presets[i]);
             }), 15);
             presets.Add(b);
-            Paint(b, (exercise ? "exercise" : g.Preset) == Presets[i]);
+            Paint(b, (exercise ? Draft.ScenarioId : g.Preset) == Presets[i]);
         }
         if (exercise)
         {

@@ -13,6 +13,7 @@ public sealed record SurveyView(long Tick, ImmutableArray<SurveyUnit> Units, Imm
 {
     // Parallel to the projected Units. Editor previews without a history use the initial heading.
     [JsonIgnore] public ImmutableArray<SurveyHeading> Headings { get; internal init; } = [];
+    [JsonIgnore] public ImmutableArray<int> Opponents { get; internal init; } = [];
     [JsonIgnore] public ImmutableArray<GearNode> Equipment { get; init; } = [];
 }
 
@@ -205,6 +206,13 @@ public sealed partial class FieldSession
                 e.UnitId != null && ids.Contains(e.UnitId) && e.Reason != "point"))
             .Take(historyLimit).Reverse().Select((e, i) => all ? e : e with { Sequence = i }).ToImmutableArray();
         return new(Tick, units, teams, [.. open.OrderBy(t => t.Id, StringComparer.Ordinal)], history, Result)
-            { Headings = visibleHeadings, Equipment = visibleGear };
+            {
+                Headings = visibleHeadings, Equipment = visibleGear,
+                // Only the all-view publishes pairings after the round. No unit data crosses into the scheduler.
+                Opponents = all && units.Any(u => u.Arena is { Outcome: not "ready" })
+                    ? ArenaSchedule.Published(units.Length, Enumerable.Range(0, units.Length)
+                        .Where(i => units[i].Arena is { Outcome: not "ready" }).Select(i => (i, units[i].Team)), Tick)
+                    : []
+            };
     }
 }

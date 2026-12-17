@@ -17,7 +17,10 @@ public static class SurveyBoard
             var layer = catalog[u.Type].Layer;
             if (!FieldDomain.Contains(scenario.Map, scenario.Regions, layer, u.Position))
                 throw new ArgumentException("Initial placement outside movement domain.", nameof(scenario));
-            return new SurveyUnit(u.Id, u.Team, u.Type, layer, u.Position, [], "ready", "start", null, null);
+            return new SurveyUnit(u.Id, u.Team, u.Type, layer, u.Position, [], "ready", "start", null, null)
+            {
+                Arena = ArenaGear.Profile(FieldGear.Loadout(u)) is { } profile ? ArenaState.Start(profile) : null
+            };
         });
         var teams = scenario.Teams.OrderBy(t => t.Id, StringComparer.Ordinal).Select(t => new SurveyTeam(t.Id, 0, "score"));
         SurveyState initial = new(0, [.. units], [], [.. teams], [], 0, null);
@@ -64,6 +67,7 @@ public static class SurveyBoard
             {
                 Move();
                 Score();
+                if (tick % ArenaReferee.Period == 0) ArenaRound();
                 Deliver(); // Zero-delay completion notices are visible after this tick, never during its decisions.
                 result = Evaluate();
             }
@@ -191,6 +195,42 @@ public static class SurveyBoard
             }
             foreach (var (task, _) in arrivals)
                 if (collected.Add(task.Id)) Publish(task, "closed");
+        }
+
+        private void ArenaRound()
+        {
+            if (!units.Any(u => u.Arena != null)) return;
+            var plays = new Dictionary<int, ArenaPlay>();
+            for (int i = 0; i < units.Length; i++)
+            {
+                var unit = units[i];
+                if (unit.Arena is not { } terminal) continue;
+                var settings = roster[unit.Id];
+                if (tick < settings.ReadyTick) continue;
+                var profile = ArenaGear.Profile(FieldGear.Loadout(settings))!;
+                plays.Add(i, ArenaPlay.Submit(profile, terminal));
+            }
+
+            // Decisions are now sealed. Only the referee owns pairings, receipts and the scoreboard.
+            var seats = plays.Keys.Select(i => (i, units[i].Team));
+            var receipts = new SortedDictionary<int, ArenaState>();
+            foreach (var (i, other) in ArenaSchedule.Pairs(seats, checked((int)(tick / ArenaReferee.Period))))
+            {
+                if (other is int j) (receipts[i], receipts[j]) = ArenaReferee.Resolve(plays[i], plays[j]);
+                else receipts[i] = ArenaReferee.Wait(plays[i]);
+            }
+            foreach (var (i, receipt) in receipts)
+            {
+                var unit = units[i];
+                var previous = plays[i].Own;
+                units[i] = unit with { Arena = receipt };
+                int gain = receipt.Points - previous.Points;
+                var team = teams[unit.Team];
+                if (gain != 0) teams[unit.Team] = team with { Score = team.Score + gain };
+                events.Add(new(tick, sequence++, "arena-" + receipt.Outcome, unit.Id, unit.Team,
+                    Before: FormattableString.Invariant($"{previous.Hp}/{previous.Energy}"),
+                    After: FormattableString.Invariant($"{receipt.Hp}/{receipt.Energy}/{receipt.LastCard}"), Points: gain));
+            }
         }
 
         private SurveyResult? Evaluate()
