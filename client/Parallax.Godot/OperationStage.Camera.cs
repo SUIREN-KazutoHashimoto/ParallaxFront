@@ -21,7 +21,8 @@ internal partial class OperationStage
     public bool Skimming { get; private set; }
     public float Altitude => Camera.Position.Y - Surface(Camera.Position);
 
-    private static float Surface(Vector3 p) => OpLandscape.Height(p.X, p.Z);
+    private float Surface(Vector3 p) => current?.V3 == true
+        ? OpLandscape.PreparedHeight(p.X, p.Z) : OpLandscape.Height(p.X, p.Z);
     private Vector3 Direction => new Vector3(Mathf.Sin(yaw), 0, -Mathf.Cos(yaw)) * Mathf.Cos(pitch) +
         Vector3.Up * Mathf.Sin(pitch);
 

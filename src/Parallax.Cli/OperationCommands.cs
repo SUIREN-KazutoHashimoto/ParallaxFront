@@ -11,12 +11,13 @@ internal static partial class Program
 {
     private static readonly string[] OperationHelp =
     [
-        "operation generate --out <new.json> [--ruleset operation-v1|operation-v2] [--seed N | --stress total] [--seconds N] [--hold N] [--budget N]",
+        "Default ruleset operation-v3. Economy amounts are milli-points, upkeep rates in milli-points per second and lastReport in ticks.",
+        "operation generate --out <new.json> [--ruleset operation-v1|operation-v2|operation-v3] [--seed N | --stress total] [--seconds N] [--hold N] [--budget N]",
         "operation validate <scenario.json>",
         "operation cost <scenario.json>",
-        "operation catalog [--ruleset operation-v1|operation-v2]",
-        "operation run [--scenario <scenario.json> | --ruleset operation-v1|operation-v2] [--until tick] [--out <new.pfop>]",
-        "operation run (v2 only) [--place-a ollama|openai] [--place-b ollama|openai] [--phase-a ollama|openai] [--phase-b ollama|openai] [--phase-seconds 30,90]",
+        "operation catalog [--ruleset operation-v1|operation-v2|operation-v3]",
+        "operation run [--scenario <scenario.json> | --ruleset operation-v1|operation-v2|operation-v3] [--until tick] [--out <new.pfop>]",
+        "operation run (v2 and v3) [--place-a ollama|openai] [--place-b ollama|openai] [--phase-a ollama|openai] [--phase-b ollama|openai] [--phase-seconds 30,90]",
         "Ollama models [--model-a NAME] [--model-b NAME]. OpenAI models [--openai-model-a NAME] [--openai-model-b NAME] (default gpt-4.1-mini).",
         "Limits [--port 11434] [--timeout 60] [--max-calls 12] [--max-output-tokens 8192]. OpenAI routes use the player's API account and can incur charges.",
         "operation replay <match.pfop> [--verify] [--tick N]",
@@ -48,7 +49,8 @@ internal static partial class Program
     private static string Ruleset(Dictionary<string, string> options) =>
         options.GetValueOrDefault("--ruleset") switch
         {
-            null or "operation-v2" => "operation-v2",
+            null or "operation-v3" => "operation-v3",
+            "operation-v2" => "operation-v2",
             "operation-v1" => "operation-v1",
             _ => throw new ValidationError("USAGE", "Unknown operation ruleset.")
         };
@@ -61,14 +63,24 @@ internal static partial class Program
                 throw new ValidationError("USAGE", "A scenario file already specifies its formation and ruleset.");
             return ReadInput(() => OpStore.LoadScenario(path));
         }
-        bool v2 = Ruleset(options) == "operation-v2";
+        string ruleset = Ruleset(options);
         if (options.ContainsKey("--stress"))
         {
             int count = Number(options, "--stress", 4096);
-            return v2 ? Formation.StressV2(count) : Formation.Stress(count);
+            return ruleset switch
+            {
+                "operation-v1" => Formation.Stress(count),
+                "operation-v2" => Formation.StressV2(count),
+                _ => Formation.StressV3(count)
+            };
         }
         int seed = Number(options, "--seed", 42);
-        return v2 ? Formation.StandardV2(seed) : Formation.Standard(seed);
+        return ruleset switch
+        {
+            "operation-v1" => Formation.Standard(seed),
+            "operation-v2" => Formation.StandardV2(seed),
+            _ => Formation.StandardV3(seed)
+        };
     }
 
     private static object OpCatalog(string ruleset) => new
@@ -77,7 +89,7 @@ internal static partial class Program
         bodies = Catalog.Bodies.Select(b => new
         {
             kind = b.Kind.ToString(), domain = b.Domain.ToString(), b.Name, b.Price, b.Crew,
-            b.Seats, b.Capacity, b.Speed,
+            b.Seats, b.Capacity, speed = ruleset == "operation-v3" ? Movement.TopSpeed(b.Kind) : b.Speed,
             gear = Catalog.Default(b.Kind), families = Catalog.Families(b.Kind),
             roots = Catalog.Choices(b.Kind),
             children = Catalog.Families(b.Kind)
@@ -100,6 +112,12 @@ internal static partial class Program
             {
                 team, units = roster.Length, cost, remaining = scenario.Budget - cost,
                 people = roster.Sum(r => Catalog.Bodies[(int)r.Kind].Crew),
+                upkeep = scenario.Ruleset == "operation-v3" ? new
+                {
+                    scouts = roster.Count(Formation.IsScout),
+                    baseRate = roster.Sum(r => Operation.Upkeep(r, atBase: true)),
+                    deployedRate = roster.Sum(r => Operation.Upkeep(r, atBase: false))
+                } : null,
                 breakdown = roster.GroupBy(r => r.Kind).OrderBy(g => g.Key).Select(g => new
                 {
                     kind = g.Key.ToString(), count = g.Count(), cost = g.Sum(r => Catalog.Evaluate(r.Kind, r.Gear).Cost)
@@ -131,7 +149,8 @@ internal static partial class Program
         directives = game.Directives, plans = game.Plans.Where(p => p.Tick <= game.Tick), events = game.Events.Count,
         history = game.Events.GroupBy(e => e.Kind).ToDictionary(g => g.Key, g => g.Count()),
         objectEvents = game.ObjectEvents.Count,
-        objectHistory = game.ObjectEvents.GroupBy(e => e.Kind).ToDictionary(g => g.Key, g => g.Count())
+        objectHistory = game.ObjectEvents.GroupBy(e => e.Kind).ToDictionary(g => g.Key, g => g.Count()),
+        economy = game.Scenario.Ruleset == "operation-v3" ? new[] { game.Costs(0), game.Costs(1) } : []
     };
 
     private static int EndTick(Scenario scenario, Dictionary<string, string> options, int minimum = 0)
@@ -216,7 +235,7 @@ internal static partial class Program
         try { return OpStore.Load(path); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
         {
-            throw new ReplayError("operation", "valid operation-v1 or operation-v2 recording", e.Message);
+            throw new ReplayError("operation", "valid operation-v1, operation-v2 or operation-v3 recording", e.Message);
         }
     }
 

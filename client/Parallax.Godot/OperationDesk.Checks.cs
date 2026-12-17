@@ -6,6 +6,54 @@ namespace Parallax.Client;
 
 internal partial class OperationDesk
 {
+    internal async Task<int> CheckDeskV3(Func<string,Task> capture)
+    {
+        var initial = Game;
+        bool play = Running;
+        int passed = 0;
+        void Check(bool valid, string reason)
+        {
+            if (!valid) throw new InvalidOperationException("Operation v3 desk check failed: " + reason);
+            GD.Print($"V3 desk check {++passed} at tick {Game.Tick} — {reason}");
+        }
+
+        Start(new Operation(Formation.StandardV3()), false);
+        Check(view.V3 && view.V2 && planner == null && !settings.Disabled && events.All(b => !b.Disabled),
+            "v3 planner and event controls");
+        Check(logistics.All(row => row.Panel.Visible && row.Flight.Disabled) && view.Bases.Length == 6,
+            "six sites and parked aircraft");
+        foreach (var domain in new[] { Domain.Ground, Domain.Sea, Domain.Air })
+        {
+            BaseCamera(0, domain);
+            Check(Stage.Altitude > 0 && Stage.Following < 0 && Stage.Camera.Position.X < 500, "west " + domain);
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            await capture("base-" + domain);
+        }
+        Game.RunTo(60);
+        Present();
+        Check(!logistics[0].Flight.Disabled && view.Teams.All(t => t.Spent > 0), "operating costs accrue after departure");
+        CycleAircraft(0);
+        Check(view.Units.Any(u => u.Index == Stage.Following && u.Service.Scout) &&
+            fields[1].Text.Contains("km/h") && fields[4].Text.Contains("pt/秒"), "follow scout and inspect speed and cost");
+        Details();
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        await capture("sortie-detail");
+        CloseModal();
+        Audience(0);
+        Check(logistics[0].Panel.Visible && !logistics[1].Panel.Visible, "hide rival spending");
+        var eye = Stage.Camera.Position;
+        BaseCamera(1, Domain.Ground);
+        Check(eye == Stage.Camera.Position, "no jump to a hidden base");
+        Audience(2);
+        Check(logistics.All(row => !row.Panel.Visible), "no team spending in individual view");
+        Audience(-1);
+        Jump(0);
+        Check(logistics.All(row => row.Flight.Disabled) && view.Teams.All(t => t.Spent == 0), "rewind logistics");
+        Start(initial, play);
+        Stage.Overview();
+        return passed;
+    }
+
     internal async Task<int> CheckDeskV2(Func<string,Task> capture)
     {
         var initial = Game;
@@ -33,7 +81,8 @@ internal partial class OperationDesk
         }
 
         Start(new Operation(Formation.StandardV2()), false);
-        Check(view.V2 && planner == null && !settings.Disabled, "v2 offline start");
+        Check(view.V2 && !view.V3 && planner == null && !settings.Disabled && logistics.All(row => !row.Panel.Visible),
+            "v2 offline start");
         foreach (float rate in Speeds)
         {
             ChangeSpeed(rate);

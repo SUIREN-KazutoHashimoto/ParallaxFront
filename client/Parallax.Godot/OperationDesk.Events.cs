@@ -24,7 +24,7 @@ internal partial class OperationDesk
 
     private void SeekObject(int filter)
     {
-        if (audience != -1 || Game.Scenario.Ruleset != "operation-v2" || seekTo >= 0 || view.Winner >= 0) return;
+        if (audience != -1 || !view.V2 || seekTo >= 0 || view.Winner >= 0) return;
         StartEventSeek(filter);
     }
 
@@ -102,7 +102,10 @@ internal partial class OperationDesk
             };
             objectTitle.Text = $"{Catalog.FamilyName(item.Family)}   /   #{tracked}    {state}";
             string receipt = item.Received > 0 ? $"受信  {Elapsed(item.Received)}" : "更新情報なし";
-            objectState.Text = $"経過 {(view.Tick - item.SpawnTick) * .1:0.0} 秒     高度 {item.Y:0.0} m     {receipt}";
+            float velocity = MathF.Sqrt(item.Vx * item.Vx + item.Vy * item.Vy + item.Vz * item.Vz);
+            objectState.Text = view.V3
+                ? $"{velocity:0.0} m/s    高度 {item.Y:0.0} m    {receipt}"
+                : $"経過 {(view.Tick - item.SpawnTick) * .1:0.0} 秒     高度 {item.Y:0.0} m     {receipt}";
             return;
         }
         objectTitle.Text = $"物体   /   #{tracked}";
@@ -111,12 +114,13 @@ internal partial class OperationDesk
 
     private void Controls()
     {
-        var p = Dialog("観戦の操作", 842, 665);
+        var p = Dialog("観戦の操作", 842, view.V3 ? 715 : 665);
         (string key, string action)[] rows =
         [
             ("右ドラッグ   /   I J K L", "カメラを回転"),
             ("W A S D   /   Q E", "移動・下降・上昇。Shift で高速、Ctrl で低速"),
             ("O   /   G   /   F", "俯瞰・地上視点・選択中のユニットを追従"),
+            .. view.V3 ? new[] { ("B   /   出撃機のボタン", "陸・空・海の基地を巡回、出撃中の航空機に順次追従") } : [],
             ("Tab   /   Page Up・Down", "部隊一覧・前後のユニットを選択"),
             ("Space   /   ← →   /   Home", "停止・再生、0.1 秒移動、先頭に戻る"),
             ("Z   X   C   /   1   2   4   8", "0.1・0.25・0.5 倍速と通常・倍速再生"),

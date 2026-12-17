@@ -46,7 +46,9 @@ public static partial class Formation
         var layer = Catalog.Bodies[(int)kind].Domain;
         var occupied = roster.Where(e => Catalog.Bodies[(int)e.Kind].Domain == layer)
             .Select(e => (e.X, e.Z)).ToHashSet();
-        foreach (var (x, z) in AvailableSlots(team, kind, scenario.Seed))
+        var slots = scenario.Ruleset == "operation-v3"
+            ? BaseSlots(team, kind, scenario.Seed) : AvailableSlots(team, kind, scenario.Seed);
+        foreach (var (x, z) in slots)
         {
             if (!occupied.Add((x, z))) continue;
             roster.Add(new(serials.Next(team), team, kind, x, z, Catalog.Default(kind)));

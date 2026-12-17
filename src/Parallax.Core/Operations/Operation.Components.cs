@@ -2,7 +2,8 @@ namespace Parallax.Core.Operations;
 
 public sealed partial class Operation
 {
-    private bool v2 => Scenario.Ruleset == "operation-v2";
+    private bool v2 => Scenario.Ruleset is "operation-v2" or "operation-v3";
+    private bool v3 => Scenario.Ruleset == "operation-v3";
     private enum Resource { None, Special, Magazine, Ammo, Aid, Reserve }
     private readonly record struct Socket(string Id, Part Part, int Parent, Resource Pool, int Total);
     private struct Slot

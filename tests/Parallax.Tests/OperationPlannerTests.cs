@@ -101,18 +101,63 @@ public sealed class OperationPlannerTests
     }
 
     [Fact]
-    public async Task NoOtherTeamDetailsOrIdsEnterPlacementOrPhaseProjection()
+    public async Task V3PlacementStaysInBaseAndReplayRestoresOperatingCosts()
+    {
+        using var folder = new Sandbox();
+        var initial = Formation.StandardV3();
+        var fake = new FakeModels(facts => facts.Length == 5 ? [1, 2, 1, 2] : [2]);
+        using var planner = new OperationPlanner(
+            [Remote("A", "placement"), Local("B", "placement"), Remote("A", "phase"), Local("B", "phase")],
+            [30], apiKey: TestCredential, transport: fake);
+        var game = await planner.StartAsync(initial);
+        Formation.Validate(game.Scenario);
+        Assert.Equal(new[] { 0, 800, 80, 40, 16 }, fake.Inputs[0]);
+        Assert.Equal(new[] { 1, 800, 80, 40, 16 }, fake.Inputs[1]);
+        Assert.Equal(initial.Roster[799].Z, game.Scenario.Roster[0].Z);
+        static (float, float)[] CargoSlots(Scenario scenario, int team) => scenario.Roster
+            .Where(e => e.Team == team && e.Kind == Kind.Cargo).Select(e => (e.X, e.Z)).Order().ToArray();
+        for (int team = 0; team < 2; ++team)
+            Assert.Equal(CargoSlots(initial, team), CargoSlots(game.Scenario, team));
+
+        game.RunTo(planner.Clip(game, 315));
+        Assert.Equal(300, game.Tick);
+        var ledger = game.View().Teams;
+        Assert.Equal(2, ledger.Length);
+        Assert.All(ledger, row => Assert.InRange(row.Spent, 1L, row.Budget));
+        await planner.DecideAsync(game);
+        Assert.All(fake.Inputs.Skip(2), row => Assert.Equal(7, row.Length));
+        game.RunTo(315);
+        string path = folder.At("v3.pfop");
+        OpStore.Save(path, game);
+        var replay = OpStore.Load(path);
+        Assert.Equal(game.Plans, replay.Plans);
+        Assert.Equal(game.Digest(), replay.Digest());
+        replay.Seek(300);
+        Assert.Equal(ledger, replay.View().Teams);
+        var branch = replay.Fork();
+        Assert.Equal(ledger, branch.View().Teams);
+        Assert.Empty(branch.Directives);
+        replay.RunTo(315);
+        Assert.Equal(game.View().Units.Select(u => u.Service), replay.View().Units.Select(u => u.Service));
+        Assert.Equal(game.Digest(), replay.Digest());
+        Assert.Equal(4, planner.Calls);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task NoOtherTeamDetailsOrIdsEnterPlacementOrPhaseProjection(bool bases)
     {
         async Task<int[][]> Capture(int opponents)
         {
             var fake = new FakeModels(f => f.Length == 5 ? [0, 0, 0, 0] : [0]);
             using var planner = new OperationPlanner([Remote("A", "placement"), Remote("A", "phase")],
                 [1], apiKey: TestCredential, transport: fake);
-            var sample = Formation.StressV2(2);
+            var sample = bases ? Formation.StressV3(2) : Formation.StressV2(2);
             var silent = sample.Roster[0].Gear.Where(m => Catalog.Get(m.Part).Family != "radio").ToArray();
             var own = sample.Roster[0] with { Id = "OwnHiddenTag", Gear = silent };
             var others = Enumerable.Range(1, opponents).Select(i =>
-                sample.Roster[1] with { Id = "TheirHiddenTag" + i, X = 3200 + i * 10 });
+                sample.Roster[1] with { Id = "TheirHiddenTag" + i, X = (bases ? 3900 : 3200) + i * 10 });
             var game = await planner.StartAsync(sample with { Roster = [own, .. others] });
             game.RunTo(10);
             await planner.DecideAsync(game);

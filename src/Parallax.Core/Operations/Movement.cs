@@ -2,7 +2,7 @@ namespace Parallax.Core.Operations;
 
 /// <summary>Fixed-step locomotion. Inputs are the mover's own state, chassis and a delivered waypoint.
 /// Nothing here consults another unit, a map service, a renderer, or a wall clock.</summary>
-public static class Movement
+public static partial class Movement
 {
     private const float Dt = .1f;
     private const float HalfPi = MathF.PI / 2;
@@ -42,13 +42,17 @@ public static class Movement
     }
 
     public static void Advance(ref Motion pose, Body body, float goalX, float goalZ, float factor, int index, int tick)
+        => Advance(ref pose, body, goalX, goalZ, factor, index, tick, body.Speed, false);
+
+    private static void Advance(ref Motion pose, Body body, float goalX, float goalZ, float factor, int index, int tick,
+        float speedLimit, bool modern)
     {
         bool wing = Wing(body.Kind);
         bool marine = body.Domain is Domain.Sea or Domain.Sub;
         (goalX, goalZ) = Waypoint(body, goalX, goalZ);
         float dx = goalX - pose.X, dz = goalZ - pose.Z;
         float range = MathF.Sqrt(dx * dx + dz * dz);
-        float limit = body.Speed * Math.Clamp(factor, .1f, 1f);
+        float limit = speedLimit * Math.Clamp(factor, .1f, 1f);
 
         if (wing)
         {
@@ -62,7 +66,7 @@ public static class Movement
             pose.Speed = 0;
             pose.Bank = Towards(pose.Bank, 0, .018f);
             pose.Pitch = Towards(pose.Pitch, 0, .014f);
-            if (rotor) pose.Y = Towards(pose.Y, 5, .28f);
+            if (rotor && !modern) pose.Y = Towards(pose.Y, 5, .28f);
             return;
         }
         bool foot = body.Kind == Kind.Infantry;
@@ -70,6 +74,8 @@ public static class Movement
         bool wheels = body.Domain == Domain.Ground && !tracked && !foot;
         bool smallBoat = body.Kind == Kind.Boat;
         float acceleration = foot ? 2.6f : tracked ? 1.8f : rotor ? 4.5f : marine ? smallBoat ? 1.35f : .6f : 2.9f;
+        if (modern && marine) acceleration = smallBoat ? 1.25f : body.Kind == Kind.Warship ? .46f : .35f;
+        if (modern && rotor) acceleration = body.Kind == Kind.Tilt ? 5.5f : 4.6f;
         float brake = acceleration * (marine ? 1.2f : 1.5f);
         float offset = Wrap(Bearing(dz, dx) - pose.Yaw);
         float error = MathF.Abs(offset);
@@ -94,14 +100,27 @@ public static class Movement
         float turnLimit = foot ? 3.2f : rotor ? .64f : marine ? smallBoat ? .36f : .17f
             : tracked ? .53f : Math.Min(.69f, speed / radius);
         float lateral = rotor ? 5.5f : marine ? 1.5f : foot ? 7.5f : 3.9f;
+        if (modern)
+        {
+            // Low-speed harbour manoeuvres use thrusters. At speed, both the rudder and
+            // lateral acceleration limit the turn. Tracked vehicles can turn on the spot.
+            if (marine)
+            {
+                turnLimit = smallBoat ? .35f : body.Kind == Kind.Warship ? .083f : .065f;
+                lateral = smallBoat ? 2.9f : .82f;
+            }
+            else if (rotor) lateral = 8.5f;
+            else if (tracked) turnLimit = body.Kind == Kind.HeavyTank ? .43f : .58f;
+        }
         float turn = Math.Min(turnLimit, lateral / Math.Max(.1f, speed)) * Dt;
         float yawStep = Math.Clamp(offset * .33f, -turn, turn);
         float roll = yawStep * speed * (rotor ? .9f : marine ? -.45f : foot ? 0 : -.15f);
         float pitch = (pose.Speed - old) * (rotor ? -.5f : marine ? .15f : foot ? 0 : .06f);
+        if (modern && rotor) roll = Bearing(yawStep * speed, Dt * 9.81f);
         pose.Bank = Towards(pose.Bank, roll, .038f);
         pose.Pitch = Towards(pose.Pitch, pitch, .021f);
 
-        if (rotor)
+        if (rotor && !modern)
             pose.Y = Towards(pose.Y, Math.Min(Altitude(body, index), 5 + range * .28f), .55f);
         Move(ref pose, yawStep, speed * Dt, marine ? Coast + .01f : 0, body.Domain == Domain.Ground ? Coast : Edge - .01f);
     }

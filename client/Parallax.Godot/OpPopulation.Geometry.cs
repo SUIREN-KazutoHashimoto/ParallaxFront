@@ -5,6 +5,49 @@ namespace Parallax.Client;
 
 internal static partial class VehicleModels
 {
+    internal static float Stance(Kind kind) => kind switch
+    {
+        Kind.Cargo => 3.03f, Kind.Helicopter => 1.74f, Kind.Tilt => .84f, _ => 1.94f
+    };
+
+    // Low and high detail share one set of struts and tyres, so a change of LOD
+    // does not alter the contact patch during a roll-out.
+    internal static Mesh OperationGear(Kind kind)
+    {
+        Parts p = new();
+        bool cargo = kind == Kind.Cargo, tilt = kind == Kind.Tilt;
+        float reach = cargo ? 2.06f : tilt ? .4f : 1;
+        float height = Stance(kind);
+        void Leg(float x, float z, float radius)
+        {
+            Vector3 hub = new(x, radius - height, z);
+            Vector3 top = new(x + .18f * reach, -.26f * height, .48f * z);
+            var side = Vector3.Back * radius;
+            p.Rod(Alloy, top, hub, radius * .21f, 8);
+            p.Rod(Graphite, top - Vector3.Right * (.44f * reach), hub, radius * .12f, 6);
+            p.Rod(Rubber, hub - side * .36f, hub + side * .36f, radius, 14);
+            p.Rod(Alloy, hub - side * .38f, hub + side * .38f, radius * .53f, 10);
+        }
+        Leg(reach * 3.18f, 0, tilt ? .104f : cargo ? .364f : .212f);
+        foreach (int s in Sides)
+        {
+            Leg(-reach * 1.13f, s * reach * 1.21f, tilt ? .115f : cargo ? .48f : .333f);
+            if (cargo) Leg(-1.23f, s * 2.49f, .48f);
+        }
+        return p.Mesh();
+    }
+
+    internal static Mesh OperationPod(Kind kind)
+    {
+        Parts p = new();
+        float x = kind == Kind.Jet ? .9f : 1.3f;
+        p.Box(Graphite, new(x,-.68f,0), new(1.4f,.39f,.46f));
+        p.Rod(Alloy, new(x - 1,-.99f,0), new(x + .82f,-.99f,0), .36f, 12);
+        p.Rod(Graphite, new(x + .82f,-.99f,0), new(x + 1.01f,-.99f,0), .31f, 12);
+        p.Rod(Glass, new(x + 1,-.99f,0), new(x + 1.1f,-.99f,0), .22f, 12);
+        return p.Mesh();
+    }
+
     // Distant geometry shares the local +X forward axis and footprint with each detailed model.
     // The magenta paint channel is replaced by the projected team's colour in OpPopulation.
     internal static Mesh OperationHull(Kind kind, bool far)

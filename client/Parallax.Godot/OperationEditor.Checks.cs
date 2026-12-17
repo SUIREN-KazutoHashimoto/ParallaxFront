@@ -37,6 +37,12 @@ internal partial class OperationEditor
 
         await WaitFrame();
         Check(index == 0 && draft.Roster.Length == 1872, "initial roster");
+        if (V3)
+        {
+            Search("偵察機");
+            Check(rows.Sum(row => row.Actor < 0 ? row.Count : 0) > 0, "find scout aircraft by role");
+            Search("");
+        }
         await Click("次へ");
         Check(page == 1, "next page");
         await Click("前へ");
@@ -45,14 +51,15 @@ internal partial class OperationEditor
         Check(Current.Team == 1, "team B");
         await Press(teams[0]);
         Check(Current.Team == 0, "team A");
+        int Radios() => draft.Roster.Count(x => x.Team == 0 && x.Kind == Kind.Infantry && x.Gear[0].Part == "radio-1");
+        int baseline = Radios();
         await Press(Labeled("軽量型"));
         Check(Current.Gear[0].Part == "radio-1", "mount exchange");
         await Click("同型  800 体");
         await Click("選択中の装備一式を一括反映");
-        int Radios() => draft.Roster.Count(x => x.Gear[0].Part == "radio-1");
         Check(Radios() == 800, "batch exchange");
         await Click("戻す");
-        Check(Radios() == 1, "undo batch");
+        Check(Radios() == baseline + 1, "undo batch");
         await Click("やり直す");
         Check(Radios() == 800, "redo batch");
         var originalChild = Current.Gear[0].Children[0];

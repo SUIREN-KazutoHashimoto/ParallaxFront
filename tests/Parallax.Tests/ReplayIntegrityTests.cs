@@ -62,6 +62,16 @@ public sealed class ReplayIntegrityTests : IDisposable
     }
 
     [Fact]
+    public void P8MarkerRecordingStillReplaysWithoutRewriting()
+    {
+        var original = Record();
+        EditHeader(h => h["build"] = "pf-0.6.0-p8.1");
+        string before = Hash(Saved("match.json"));
+        Assert.Equal(original.Result, ReplayStore.Verify(Folder).Result);
+        Assert.Equal(before, Hash(Saved("match.json")));
+    }
+
+    [Fact]
     public void ManualPlacementAndFrozenContentSurviveUpdateAndRemoval()
     {
         var prep = new Preparation(box.Resolver.Resolve(box.Profile()));

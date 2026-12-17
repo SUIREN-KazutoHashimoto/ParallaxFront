@@ -307,7 +307,7 @@ internal partial class OperationStage : SubViewportContainer
         Picked?.Invoke(hit);
     }
 
-    private static bool Occluded(Vector3 eye, Vector3 at)
+    private bool Occluded(Vector3 eye, Vector3 at)
     {
         int steps = Mathf.Clamp(Mathf.CeilToInt(eye.DistanceTo(at) / 4), 4, 512);
         for (int i = 1; i < steps; i++)

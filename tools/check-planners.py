@@ -154,12 +154,15 @@ def exercise(cli, folder, server):
 
     requests = [("A", 0, [1, 2, 0, 1]), ("B", 0, [0, 1, 1, 2]), ("A", 10, [2]), ("B", 10, [1]),
                 ("A", 20, [0]), ("B", 20, [2])]
-    run = call("operation-v2", [*op, *both, "--place-b", "ollama", "--phase-a", "ollama",
+    run = call("operation-v3", [*op, *both, "--place-b", "ollama", "--phase-a", "ollama",
                                 "--out", "operation.pfop"], requests)
     check_usage(run["usage"], [(team, tick, "ok") for team, tick, _ in requests])
     result = run["result"]
-    require(run["calls"] == 6 and result["ruleset"] == "operation-v2" and result["units"] == 1872,
+    require(run["calls"] == 6 and result["ruleset"] == "operation-v3" and result["units"] == 1872,
             "Unexpected operation roster or request count")
+    require([team["team"] for team in result["economy"]] == [0, 1]
+            and all(0 < team["spent"] <= team["budget"] for team in result["economy"]),
+            "Missing operation costs")
     require([p["choice"] for p in result["plans"]] == ["1,2,0,1", "0,1,1,2", "support", "normal", "keep", "support"],
             "Operation replies were not applied")
     require([(d["tick"], d["team"], d["support"]) for d in result["directives"]]
@@ -168,6 +171,10 @@ def exercise(cli, folder, server):
     require(replay["verified"] and replay["result"] == result, "Operation replay diverged")
     early = call("operation seek", ["operation", "replay", "operation.pfop", "--tick", "9"])
     require(early["result"]["plans"] == result["plans"][:2], "Seek exposed a future decision")
+    old = call("operation-v2", [*op, *both, "--ruleset", "operation-v2"],
+               [requests[0], requests[3], requests[5]])
+    require(old["result"]["ruleset"] == "operation-v2" and old["calls"] == 3,
+            "Explicit v2 planning unavailable")
 
     phase = [*op, *local, "--phase-a", "ollama", "--phase-seconds", "1,2"]
     broken = call("disconnect and invalid reply", phase, [("A", 10, "disconnect"), ("A", 20, [999])])

@@ -52,7 +52,7 @@ public sealed partial class Operation
     private void TryRelease(int i)
     {
         ref var unit = ref Units[i];
-        if (unit.Mode != Activity.Engage || Tick-unit.LastShot < 27+i%17) return;
+        if (unit.Mode != Activity.Engage || !CanFight(i) || Tick-unit.LastShot < 27+i%17) return;
         ref readonly var note = ref mail[i].Delivered;
         if (note.Received == 0 || note.Received > Tick || Tick-note.Received > 35) return;
         int rounds = 0;
@@ -64,6 +64,8 @@ public sealed partial class Operation
         if (key < 0) return;
         var socket = sockets[key];
         Form form = Shape(socket.Part.Family);
+        var from = Centre(i);
+        if (v3 && !InEnvelope(bodies[i], unit.Pose, form, note.Marker - from)) return;
         int receiver = 0;
         if (form == Form.Missile)
         {
@@ -76,7 +78,6 @@ public sealed partial class Operation
         --unit.Ammo;
         slots[key].Received = note.Received;
         unit.LastShot = Tick;
-        var from = Centre(i);
         if (form == Form.Mine) from.Y = Terrain.Height(from.X,from.Z)+.04f;
         if (form == Form.Missile)
         {
@@ -103,7 +104,9 @@ public sealed partial class Operation
                     receiver > 0 ? Stage.Tracking : form == Form.Missile ? Stage.Lost : Stage.Flying
             }
         };
-        if (duration != 0) f.Body.V = (Animate(f.Body,.25f)-from)*40;
+        if (v3 && form is Form.Shot or Form.Rocket or Form.Missile)
+            LaunchProjectile(ref f.Body, socket.Part.Family);
+        else if (duration != 0) f.Body.V = (Animate(f.Body,.25f)-from)*40;
         flights.Add(f);
         Record(f,form switch
         {
@@ -174,6 +177,7 @@ public sealed partial class Operation
         else if (b.Mode != before) Record(f,"lost");
 
         bool tossed = b.Form is Form.Toss or Form.Smoke or Form.Flare;
+        if (v3 && !tossed) return AdvanceFast(ref f,age);
         for (int n = 1; n <= 4 && b.Mode != Stage.Resting; n++)
         {
             Vector3 last = b.P;
@@ -260,10 +264,10 @@ public sealed partial class Operation
                 if ((uint)((sector & 63) + dx) >= 64 || (uint)(((sector >> 6) & 63) + dz) >= 64) continue;
                 for (int j = heads[sector+dz*64+dx]; j >= 0; j = next[j])
                 {
-                    if (Relief(j) || (!mine && (j == f.Actor || Roster[j].Team == Roster[f.Actor].Team))) continue;
+                    if (Relief(j) || !Deployed(j) || (!mine && (j == f.Actor || Roster[j].Team == Roster[f.Actor].Team))) continue;
                     Vector3 point = Centre(j);
                     float t = SegmentPoint(point,previous,p);
-                    if (t < nearest && Vector3.DistanceSquared(point,Vector3.Lerp(previous,p,t)) <= Sq(Radius(bodies[j].Kind)))
+                    if (t < nearest && Vector3.DistanceSquared(point,Vector3.Lerp(previous,p,t)) <= Sq(ContactRadius(f.Body.Form,bodies[j])))
                         nearest = t;
                 }
             }
@@ -278,14 +282,15 @@ public sealed partial class Operation
         var p = f.Body.P;
         var weapon = sockets[f.Socket].Part;
         bool area = f.Body.Form != Form.Shot;
+        float reach = v3 && f.Body.Form == Form.Missile ? 24 : 16;
+        float extra = area ? 4 : .65f;
         Record(f,"blast");
         for (int j = 0; j < Units.Length; j++)
         {
-            if (!Active(Units[j]) || Relief(j) || (!area && Roster[j].Team == Roster[f.Actor].Team)) continue;
+            if (!Active(Units[j]) || !Deployed(j) || Relief(j) || (!area && Roster[j].Team == Roster[f.Actor].Team)) continue;
             var q = Units[j].Pose;
-            if (Math.Abs(q.X-p.X)>16 || Math.Abs(q.Z-p.Z)>16) continue;
-            float extra = area ? 4 : .65f;
-            if (Vector3.DistanceSquared(Centre(j),p) > Sq(extra + Radius(bodies[j].Kind))) continue;
+            if (Math.Abs(q.X-p.X)>reach || Math.Abs(q.Z-p.Z)>reach) continue;
+            if (Vector3.DistanceSquared(Centre(j),p) > Sq(extra + ContactRadius(f.Body.Form,bodies[j]))) continue;
             int amount = Math.Max(3,10+weapon.Power*2 - Profiles[j].Armor + (Tick+f.Actor)%4);
             damage[j] += amount;
             Events.Add(new(Tick,"impact",f.Actor,j,amount));

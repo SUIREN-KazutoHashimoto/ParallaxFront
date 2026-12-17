@@ -15,6 +15,43 @@ internal sealed class OpLandscape
     private readonly Node3D wreck = new() { Name = "FallenSpan", Visible = false };
     private readonly List<ShaderMaterial> wind = [];
 
+    private readonly Node3D installations = new() { Name = "HomeBases", Visible = false };
+    private readonly Node3D oldGrowth = new() { Name = "Uncleared" };
+    private static readonly BaseSite Apron = Formation.Site(0, Domain.Air);
+    private static readonly BaseSite Depot = Formation.Site(0, Domain.Ground);
+    private const float Strip = 1200, Shoulder = 80;
+
+    // The two airstrips grade smoothly into the original 16 m relief. Keep the
+    // camera on the same triangles as the vertex shader, including both banks.
+    private static float Margin(float edge, float z) =>
+        Math.Max(Math.Max(-edge - 48, edge - Strip), Math.Abs(z - Apron.Z) - Apron.HalfZ - 16);
+
+    public static bool Clearance(float x, float z)
+    {
+        float edge = Math.Min(x, Formation.MapSize - x);
+        return Margin(edge, z) < 16 || edge < Depot.X + Depot.HalfX + 4 &&
+            z > Depot.Z - Depot.HalfZ - 64 && z < Coast;
+    }
+
+    public static float PreparedHeight(float x, float z)
+    {
+        float edge = Math.Min(x, Formation.MapSize - x);
+        if (edge is >= 10 and <= 246 && z is >= 2528 and <= 2592) return 4;
+        float margin = Margin(edge, z);
+        if (margin >= Shoulder + Pitch) return Height(x, z);
+        if (margin < -Pitch) return Formation.RunwayHeight;
+        float fx = Mathf.Clamp(x / Pitch, 0, Edge), fz = Mathf.Clamp(z / Pitch, 0, Edge);
+        int i = Math.Min((int)fx, Edge - 1), j = Math.Min((int)fz, Edge - 1);
+        float u = fx - i, v = fz - j;
+        float Sample(int a, int b)
+        {
+            float d = Margin(Math.Min(a, Edge - a) * Pitch, b * Pitch);
+            return Mathf.Lerp(Formation.RunwayHeight, Terrain.Sample(a, b), Mathf.SmoothStep(0, Shoulder, d));
+        }
+        float corner = u > v ? Sample(i + 1, j) : Sample(i, j + 1);
+        return Sample(i, j) * (1 - Math.Max(u, v)) + corner * Math.Abs(u - v) + Sample(i + 1, j + 1) * Math.Min(u, v);
+    }
+
     public static float Height(float x, float z) => Terrain.Height(x, z);
 
     public OpLandscape(Node3D world)
@@ -66,6 +103,8 @@ internal sealed class OpLandscape
 
         ground = Finish("OpLandscapeGround");
         ground.SetShaderParameter("loam", SoilDetail.Get());
+        ground.SetShaderParameter("apron", new Vector4(Apron.Z, Apron.HalfZ, Strip, Formation.RunwayHeight));
+        ground.SetShaderParameter("depot", new Vector4(Depot.X, Depot.Z, Depot.HalfX, Depot.HalfZ));
         water = Finish("ArchipelagoSea");
         water.SetShaderParameter("daylight", 1f);
         water.SetShaderParameter("wind", .33f);
@@ -78,11 +117,14 @@ internal sealed class OpLandscape
         float inv = 1f / (Pitch * (Edge + 1));
         water.SetShaderParameter("coast_uv", new Vector3(inv, inv, Pitch * .5f));
         Build(world);
-        var shade = Forest.OperationGrove(world, wind);
+        world.AddChild(oldGrowth);
+        world.AddChild(installations);
+        var shade = Forest.OperationGrove(world, oldGrowth, wind);
         ground.SetShaderParameter("shade", shade);
         world.AddChild(gantry);
         world.AddChild(wreck);
         CoastSettlements.OperationPorts(world, gantry, wreck, grain);
+        CoastSettlements.HomeBases(installations, grain);
         grass = new GroundCover(world, Height, Meadow, 734);
     }
 
@@ -100,7 +142,13 @@ internal sealed class OpLandscape
         sky.Environment.FogDensity = .000427f / MathF.Sqrt(1 + column * column);
         water.SetShaderParameter("display_time", (float)time);
         foreach (var shader in wind) shader.SetShaderParameter("display_time", (float)time);
-        grass.Update(eye, time, eye.Z > Coast + 20);
+        if (installations.Visible != view.V3)
+        {
+            installations.Visible = view.V3;
+            oldGrowth.Visible = !view.V3;
+            ground.SetShaderParameter("prepared", view.V3);
+        }
+        grass.Update(eye, time, eye.Z > Coast + 20 || view.V3 && Clearance(eye.X, eye.Z));
         bool fallen = view.Demolished;
         if (wreck.Visible == fallen) return;
         wreck.Visible = fallen;
@@ -171,7 +219,7 @@ internal sealed class OpLandscape
                 triangles[next++] = k - w - 1; triangles[next++] = k; triangles[next++] = k - 1;
             }
             var mesh = MeshFactory.Make(positions, normals, triangles);
-            parent.AddChild(new MeshInstance3D { Mesh = mesh, MaterialOverride = ground,
+            parent.AddChild(new MeshInstance3D { Mesh = mesh, MaterialOverride = ground, ExtraCullMargin = 64,
                 CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
             if (!wet) return;
             parent.AddChild(new MeshInstance3D

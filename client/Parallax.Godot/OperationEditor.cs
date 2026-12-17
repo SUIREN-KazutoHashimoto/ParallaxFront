@@ -18,14 +18,16 @@ internal partial class OperationEditor : Control
     private int index;
     private Entry Current => draft.Roster[index];
     private Color Accent => Side[Current.Team];
-    private Label edition = null!, status = null!, actorTotals = null!;
+    private Label edition = null!, status = null!, actorTotals = null!, budgetHint = null!;
     private LineEdit budget = null!, seconds = null!, hold = null!;
     private Button previous = null!, next = null!;
     private readonly Label[] teamTotals = new Label[2];
     private readonly ColorRect[] bars = new ColorRect[2];
     private static Body BodyOf(Entry entry) => Catalog.Bodies[(int)entry.Kind];
+    private bool V3 => draft.Ruleset == "operation-v3";
+    private string DisplayName(Entry unit) => OperationDesk.UnitName(unit.Kind, V3 && Formation.IsScout(unit));
     private Parallax.Core.Operations.Profile ProfileOf(Kind kind, Mount[] gear) =>
-        draft.Ruleset == "operation-v2" ? Operation.EvaluateV2(kind, gear) : Catalog.Evaluate(kind, gear);
+        draft.Ruleset == "operation-v1" ? Catalog.Evaluate(kind, gear) : Operation.EvaluateV2(kind, gear);
 
     public void Initialize(Scenario scenario, Action<Scenario> apply, Action cancel)
     {
@@ -65,7 +67,7 @@ internal partial class OperationEditor : Control
         Text(this, "拠点確保（秒）", 501, 811, 125, 40, 15, Subtle);
         hold = Field(this, 626, 811, 82, "", 4);
         KeyPad(this, "条件変更", 718, 811, 121, 40, () => Guard(Settings));
-        Text(this, "予備物資と乗員装備を含む。人数は予算内で変更できます。", 850, 811, 566, 40, 15, Subtle, align: Right);
+        budgetHint = Text(this, "", 850, 811, 566, 40, 15, Subtle, align: Right);
         status = Text(this, "", 24, 855, 1392, 34, 16, Paper);
         SyncSettings();
         ShowRow(0);
@@ -90,7 +92,9 @@ internal partial class OperationEditor : Control
 
     private void Totals()
     {
-        edition.Text = "OPERATION   /   " + (draft.Ruleset == "operation-v2" ? "08" : "07");
+        edition.Text = "OPERATION   /   " + (V3 ? "09" : draft.Ruleset == "operation-v2" ? "08" : "07");
+        budgetHint.Text = V3 ? "配置予算とは別に同額の運用予算があります。基地では運用費が下がります。" :
+            "予備物資と乗員装備を含みます。人数は予算内で変更できます。";
         previous.Disabled = undo.Count == 0;
         next.Disabled = redo.Count == 0;
         actorTotals.Text = $"{draft.Roster.Length:N0} ユニット   /   両陣営";

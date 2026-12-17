@@ -37,11 +37,15 @@ public struct Unit
 public record Incident(int Tick, string Kind, int Actor, int Other = -1, int Count = 0);
 public readonly record struct VisibleUnit(int Index, Entry Entry, Unit State)
 {
+    public ServiceState Service { get; init; }
     public ComponentState[] Components { get; init; } = [];
 }
 public record OpView(int Tick, Phase Phase, int Hold, int Winner, int Home, int Alive, VisibleUnit[] Units, Incident[] Events)
 {
     public bool V2 { get; init; }
+    public bool V3 { get; init; }
+    public Economy[] Teams { get; init; } = [];
+    public BaseSite[] Bases { get; init; } = [];
     public WorldObject[] Objects { get; init; } = [];
     public ObjectEvent[] ObjectEvents { get; init; } = [];
     public bool Demolished { get; init; }
@@ -56,3 +60,12 @@ public readonly record struct ObjectEvent(int Tick, string Kind, int ObjectId, i
 public readonly record struct ComponentState(string MountId, int Remaining, int Total, bool Damaged, int Received);
 public sealed record PlannerEntry(int Tick, int Team, string Purpose, string Provider, string ModelId,
     string Reason, string Choice, int InputTokens, int OutputTokens);
+
+// Operation-v3. Rates are thousandths of a point per second. Fuel is the remaining
+// mission time in seconds, excluding the reserve for a safe return.
+public enum Duty { Field, Standby, Outbound, Inbound, Servicing }
+public readonly record struct BaseSite(int Team, Domain Domain, float X, float Z, float HalfX, float HalfZ);
+public readonly record struct ServiceState(Duty Duty, bool Scout, int Since, int ReportTick, int Sorties,
+    int Fuel, int Capacity, int Rate, long Spent);
+public readonly record struct Economy(int Team, long Budget, long Spent, int Rate, int LastReport,
+    int Reports, int Airborne);

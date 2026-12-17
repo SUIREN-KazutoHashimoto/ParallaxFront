@@ -163,8 +163,8 @@ def verify_files(app, rid):
 
 def smoke_operation(run, cli, home, version, *, legacy=False):
     """Exercise the catalog, formation, recording and replay using only the published CLI."""
-    prefix = "operation-v1-" if legacy else "operation-"
     ruleset = f"operation-v{version}"
+    prefix = ruleset + "-" if legacy else "operation-"
     selection = ("--ruleset", ruleset) if legacy else ()
 
     def invoke(name, *args):
@@ -184,25 +184,38 @@ def smoke_operation(run, cli, home, version, *, legacy=False):
         counts = {row["kind"]: row["count"] for row in team["breakdown"]}
         require(team["units"] == 936 and counts.get("Infantry") == 800 and team["cost"] <= 200000
                 and team["remaining"] == initial["budget"] - team["cost"], "Operation budget or units mismatch")
-    # Check the zero-request fallback without using a live API. Step across the first v2 checkpoint.
-    tick = 310 if version == 2 else 120
-    limits = ("--phase-a", "openai", "--phase-seconds", "1", "--max-calls", "0") if version == 2 else ()
+    if version == 3:
+        roster = json.loads(scenario.read_bytes())["roster"]
+        require(all(0 <= u["x"] <= 250 for u in roster if u["team"] == 0),
+                "The attacking force did not start on the western edge")
+    # Check the zero-request fallback without using a live API. Step across the first checkpoint.
+    tick = 310 if version >= 2 else 120
+    limits = ("--phase-a", "openai", "--phase-seconds", "1", "--max-calls", "0") if version >= 2 else ()
     output = invoke("run", "--scenario", scenario, "--until", str(tick), *limits, "--out", match)
     result = output["result"]
-    if version == 2:
+    if version >= 2:
         require(output["calls"] == 0 and len(output["usage"]) == 1 and not output["usage"][0]["sent"],
                 "The zero-call limit did not prevent a model request")
         plans = result["plans"]
         require(len(plans) == 1 and plans[0]["provider"] == "openai" and plans[0]["reason"] == "limit"
                 and plans[0]["choice"] == "keep" and plans[0]["tick"] == 10,
-                "Incorrect model fallback in operation-v2")
-    if legacy:
+                f"Incorrect model fallback in {ruleset}")
+    if version == 3:
+        ledger = result["economy"]
+        require([row["team"] for row in ledger] == [0, 1] and
+                all(row["budget"] == initial["budget"] * 1000 and 0 < row["spent"] < row["budget"]
+                    and row["rate"] > 0 and 0 < row["airborne"] < 40 for row in ledger),
+                "Missing upkeep or uncontrolled deployment in the standard game")
+    elif version == 2:
+        require(result["digest"] == "433f6177029cabbfc82a1c55a8731e18db9dee1b2b1dc03cb6ac31ecef849a34",
+                "The P8 standard game changed at tick 310")
+    else:
         require(result["digest"] == "71fd486ec9f24cbcff0230bbe10b361b33d48c2322d8e7efda9cc00538683007",
                 "The P7 standard game changed at tick 120")
     with ZipFile(match) as record:
         header = json.loads(record.read("match.json"))
         require(header["format"] == version and header["ruleset"] == ruleset, "Recording version mismatch")
-        if version == 2:
+        if version >= 2:
             decisions = json.loads(record.read("directives.json"))
             require(decisions == {"plans": result["plans"], "directives": result["directives"]},
                     "Recorded choices differ from the operation result")
@@ -242,7 +255,7 @@ def smoke_linux(app, logs, milestone):
 
     game = (app / "ParallaxFront.x86_64", "--headless", "--audio-driver", "Dummy", "--quit-after", "4")
     startup = run("game", *game)
-    version = 2 if milestone >= 8 else 1
+    version = 3 if milestone >= 9 else 2 if milestone >= 8 else 1
     if milestone >= 7:
         require(f"operation-v{version}" in startup and "ERROR:" not in startup and "Startup failed" not in startup,
                 "Operation startup failed. See game.log")
@@ -257,6 +270,8 @@ def smoke_linux(app, logs, milestone):
         additional["operation"] = smoke_operation(run, cli, home, version)
     if milestone >= 8:
         additional["legacyOperation"] = smoke_operation(run, cli, home, 1, legacy=True)
+    if milestone >= 9:
+        additional["legacyOperationV2"] = smoke_operation(run, cli, home, 2, legacy=True)
     acceptance = logs / "accept-p0"
     run("cli", sys.executable, "-B", ROOT / "tools/accept-p0.py", "--cli", cli, "--out", acceptance)
     report = json.loads((acceptance / "report.json").read_bytes())
@@ -347,7 +362,7 @@ def check(out, stage, logs, report):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, required=True, help="Directory produced by package.py")
-    parser.add_argument("--stage", default="P8")
+    parser.add_argument("--stage", default="P9")
     parser.add_argument("--evidence", type=Path, help="New evidence directory. Defaults to OUT/logs/check")
     args = parser.parse_args()
     if not args.out.is_dir() or not re.fullmatch(r"P[0-9]+(?:-r[1-9][0-9]*)?", args.stage):

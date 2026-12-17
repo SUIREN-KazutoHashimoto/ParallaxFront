@@ -37,7 +37,7 @@ internal partial class OperationEditor
         var area = Add(panel, new TextureRect
         {
             Texture = room.GetTexture(), ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, MouseFilter = MouseFilterEnum.Stop,
-            MouseDefaultCursorShape = CursorShape.Drag
+            MouseDefaultCursorShape = CursorShape.Drag, TooltipText = "ドラッグで回転   /   ホイールで拡大"
         }, 16, 55, 448, 248);
         area.GuiInput += e =>
         {

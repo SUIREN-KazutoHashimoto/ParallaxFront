@@ -4,10 +4,20 @@ render_mode diffuse_lambert, specular_disabled;
 uniform sampler2D grain : filter_linear_mipmap, repeat_enable;
 uniform sampler2D shade : filter_linear_mipmap, repeat_disable;
 uniform bool demolished = false;
+uniform bool prepared = false;
+uniform vec4 apron; // centre Z, half-width, strip length and deck height
+uniform vec4 depot;
 varying vec3 surface_pos;
 varying float rise;
 
 void vertex() {
+    if (prepared) {
+        float x = min(VERTEX.x, 4096. - VERTEX.x);
+        float d = max(max(-x - 48., x - apron.z), abs(VERTEX.z - apron.x) - apron.y - 16.);
+        float blend = smoothstep(0., 80., d);
+        VERTEX.y = mix(apron.w, VERTEX.y, blend);
+        NORMAL = normalize(mix(vec3(0.,1.,0.), NORMAL, blend));
+    }
     surface_pos = VERTEX;
     rise = 1. - NORMAL.y;
 }
@@ -16,6 +26,40 @@ float seed(vec2 cell) {
     vec3 h = fract(cell.xyx * vec3(.1031,.1137,.1379));
     h += dot(h, h.yzx + 19.19);
     return fract((h.x + h.y) * h.z);
+}
+
+// Runs in metres, independent of camera zoom. Paint fades once the line is subpixel.
+float line_at(float delta, float radius, float pixel) {
+    return 1. - smoothstep(radius, radius + max(.02,pixel), abs(delta));
+}
+
+vec3 apron_surface(vec2 location, float grain_value, float pixel) {
+    float x = location.x;
+    float z = location.y - apron.x + apron.y;
+    float lane = abs(mod(z,84.) - 42.);
+    float sharpness = 1. - smoothstep(.5,2.3,pixel);
+    vec2 slab = abs(fract(location / 6.) - .5);
+    float seam = smoothstep(.486,.499,max(slab.x,slab.y));
+    float joint = seed(floor(location / 6.));
+    vec3 pad = vec3(.39,.395,.38) * (.82 + .19 * joint - .23 * seam * sharpness);
+    vec3 white = vec3(.82,.81,.74);
+    vec3 yellow = vec3(.81,.566,.154);
+    if (x < 254.) {
+        float guide = line_at(abs(x - 179.) - 39., .19, pixel);
+        float stop = line_at(x - 223., .19, pixel) * step(.76,fract(z / 4.));
+        float lane_mark = line_at(mod(z,14.) - 7., .16, pixel) * step(196.,x);
+        return mix(pad, yellow, max(max(stop, guide),lane_mark) * sharpness);
+    }
+    float wear = 1. - smoothstep(.3,3.,abs(lane - 3.2));
+    vec3 asphalt = vec3(.19,.198,.202) * (1. - .29 * wear + .14 * grain_value);
+    vec3 runway = mix(asphalt, pad * .75, smoothstep(37.,38.,lane));
+    float edge = line_at(lane - 35.,.37,pixel);
+    float dash = line_at(lane,.43,pixel) * step(.45,fract(x / 44.));
+    float end = min(x - 254.,apron.z - x);
+    float bars = step(14.,end) * step(end,40.) * step(4.,lane) * step(lane,32.) * step(.5,fract(lane / 4.));
+    float pair = line_at(lane - 16.,2.,pixel) * step(91.,end) * step(end,120.);
+    float paint = max(max(edge,dash) * sharpness,max(pair,bars) * (1. - smoothstep(1.,5.,pixel)));
+    return mix(runway, white, paint * (.64 + .36 * grain_value));
 }
 
 void fragment() {
@@ -89,6 +133,25 @@ void fragment() {
         scatter_soil(p, distance_m,(1. - beach) * (1. - rock),0.,base,bump);
     }
     float shadow = texture(shade,(p + 8.) / vec2(4112.,2576.)).r;
+    if (prepared) {
+        vec2 local = vec2(min(p.x,4096. - p.x), p.y);
+        float perimeter = max(max(-local.x - 40., local.x - apron.z), abs(local.y - apron.x) - apron.y - 7.);
+        if (perimeter < 2.) {
+            vec3 paved = apron_surface(local,stone,footprint) * (.69 + .22 * sand + .26 * cover);
+            base = mix(paved,base,smoothstep(0.,2.,perimeter));
+            shadow = 0.;
+        }
+        vec2 yard = abs(local - depot.xy) - depot.zw;
+        if (max(yard.x,yard.y) < 4.) {
+            float lane = abs(mod(p.y - 2128. + 13., 26.) - 13.);
+            float track = line_at(lane - 1.3,.35,.72) * smoothstep(2110.,2125.,p.y);
+            vec3 soil = mix(vec3(.32,.30,.242),vec3(.264,.246,.201),track);
+            float road = smoothstep(5.,7.,abs(p.y - 2048.));
+            base = mix(base,soil * (.44 + .49 * sand + .59 * stone),
+                road * .84 * (1. - smoothstep(0.,4.,max(yard.x,yard.y))));
+            shadow = 0.;
+        }
+    }
     ALBEDO = base * .884 * (1. - shadow);
     NORMAL = normalize(NORMAL + (VIEW_MATRIX * vec4(bump,0.)).xyz);
     ROUGHNESS = .925;

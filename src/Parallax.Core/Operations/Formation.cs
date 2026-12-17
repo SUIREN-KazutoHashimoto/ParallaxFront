@@ -122,7 +122,7 @@ public static partial class Formation
 
     public static void Validate(Scenario scenario)
     {
-        if (scenario is not { Ruleset: "operation-v1" or "operation-v2", Size: MapSize, Seed: >= 0 })
+        if (scenario is not { Ruleset: "operation-v1" or "operation-v2" or "operation-v3", Size: MapSize, Seed: >= 0 })
             throw new ArgumentException("ルール、地図サイズまたはシードが不正です。");
         if (scenario.Roster is not { Length: >= 2 and <= MaxUnits })
             throw new ArgumentException($"両陣営を合わせて2～{MaxUnits}体必要です。");
@@ -144,6 +144,8 @@ public static partial class Formation
             var layer = Catalog.Bodies[(int)entry.Kind].Domain;
             if (!Inside(layer, entry.X, entry.Z))
                 throw new ArgumentException($"{entry.Id} を配置できない場所です。");
+            if (scenario.Ruleset == "operation-v3" && !AtBase(entry, layer))
+                throw new ArgumentException($"{entry.Id} は自陣の基地内に配置してください。");
             if (!positions.Add((layer, entry.X, entry.Z)))
                 throw new ArgumentException($"{entry.Id} の配置が同じ層のユニットと重なっています。");
             spent[entry.Team] += Catalog.Evaluate(entry.Kind, entry.Gear).Cost;

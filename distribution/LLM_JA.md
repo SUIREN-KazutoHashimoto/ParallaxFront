@@ -1,6 +1,6 @@
 # Parallax Front の LLM 接続ガイド
 
-広域マップと統合作戦（`operation-v2`）で、初期配置と試合中の作戦方針を陣営ごとに設定できます。初期設定で OpenAI への送信はありません。モデルを使わずに遊ぶ場合は、初期配置を「手動」、作戦方針を「維持」にします。
+広域マップと統合作戦（`operation-v2` と `operation-v3`）で、初期配置と試合中の作戦方針を陣営ごとに設定できます。初期設定で OpenAI への送信はありません。モデルを使わずに遊ぶ場合は、初期配置を「手動」、作戦方針を「維持」にします。
 
 **OpenAI を選ぶと、ゲームの情報が外部に送信され、設定した API キーの所有者に利用料が発生する場合があります。** 各プレイヤーが自分の端末で自分のキーを設定してください。1台で観戦する場合、全陣営の OpenAI 利用分に同じキーが使われます。ゲームにキーやモデルは付属しません。
 
@@ -64,7 +64,7 @@
 **次の実行例は OpenAI に最大1回送信します。** CLI には画面での確認がありません。利用料とキーの設定を確認してから実行してください。
 
 ```sh
-./cli/Parallax.Cli operation run --ruleset operation-v2 --phase-a openai --openai-model-a gpt-4.1-mini --phase-seconds 3 --max-calls 1 --max-output-tokens 512 --timeout 60 --out demo.pfop
+./cli/Parallax.Cli operation run --ruleset operation-v3 --phase-a openai --openai-model-a gpt-4.1-mini --phase-seconds 3 --max-calls 1 --max-output-tokens 512 --timeout 60 --out demo.pfop
 ./cli/Parallax.Cli operation replay demo.pfop --verify
 ```
 

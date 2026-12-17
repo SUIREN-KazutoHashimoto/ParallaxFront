@@ -36,7 +36,8 @@ public partial class Main
                 desk.ShowSettings(true);
                 await Draw("planner");
                 desk.ShowSettings(false);
-                GD.Print("Operations checks ", await desk.CheckDeskV2(Draw));
+                GD.Print("Legacy operation checks ", await desk.CheckDeskV2(Draw));
+                GD.Print("Operation checks ", await desk.CheckDeskV3(Draw));
                 var editor = Add(desk, new OperationEditor(), 0,0,1440,900);
                 editor.Initialize(game.Scenario,_=>{},()=>{});
                 await Draw("editor");
@@ -49,14 +50,55 @@ public partial class Main
                 return;
             }
 
-            bool film = kind == "film";
+            bool patrol = kind == "patrol";
+            bool film = kind == "film" || patrol;
             using var pcm = new FileStream(Path.Combine(path,"audio.pcm"),FileMode.CreateNew);
             desk.ShowHud(false);
             stage.Playing = true;
             stage.Scale3D = 1;
             int index = 0;
             // Locate the actors and objects in the simulated history, not in a scripted scene.
-            game.RunTo(2200);
+            game.RunTo(patrol ? 2450 : 5200);
+            if (patrol)
+            {
+                // Follow one fighter from its own received dispatch until its actual landing.
+                var fighter = game.Events.First(e => e.Kind == "sortie" && game.Scenario.Roster[e.Actor].Kind == Kind.Jet &&
+                    game.Events.Any(b => b.Kind == "refuel" && b.Actor == e.Actor));
+                var scout = game.Events.First(e => e.Kind == "sortie");
+                var launch = game.ObjectEvents.First(e => e.Actor == fighter.Actor && e.Kind == "launch");
+                var landing = game.Events.First(e => e.Actor == fighter.Actor && e.Kind == "landed");
+                foreach (var (tag, tick, actor, frames, offset) in new[]
+                {
+                    ("patrol", scout.Tick, scout.Actor, 40, new Vector3(13,6,20)),
+                    ("climb", fighter.Tick + 97, fighter.Actor, 60, new Vector3(-14,6,16)),
+                    ("combat", launch.Tick - 9, fighter.Actor, 52, new Vector3(-19,6,11)),
+                    ("turn", fighter.Tick + 308, fighter.Actor, 60, new Vector3(-13,9,18)),
+                    ("return", landing.Tick - 182, fighter.Actor, 56, new Vector3(12,5,-16)),
+                    ("apron", landing.Tick - 10, fighter.Actor, 40, new Vector3(16,7,19))
+                })
+                {
+                    game.Seek(tick);
+                    desk.Present();
+                    for (int n = 0; n < frames; ++n)
+                    {
+                        if ((n & 1) == 0) { game.Step(); desk.Present(); }
+                        stage.TickFraction = (n & 1) * .5f;
+                        stage.Mark(actor);
+                        var target = stage.PositionOf(actor);
+                        var m = game.Units[actor].Pose;
+                        var camera = tag is "combat" or "turn" ? offset.Rotated(Vector3.Up, -m.Yaw) : offset;
+                        stage.Look(target + camera, target);
+                        await Draw($"frame-{index:D5}");
+                        stage.Effects.WritePcm(pcm,2400);
+                        shots.Add(new { index, tag, game.Tick, actor, m.Speed, m.Bank });
+                        index++;
+                    }
+                    GD.Print("P9 ",tag," ",index);
+                }
+                File.WriteAllBytes(Path.Combine(path,"shots.json"),JsonData.Write(shots));
+                GetTree().Quit();
+                return;
+            }
             ObjectEvent First(string family, string action) =>
                 game.ObjectEvents.First(e => e.Family == family && e.Kind == action);
             var air = First("aam", "launch");
@@ -68,9 +110,9 @@ public partial class Main
             var cloud = First("smoke", "smoke");
             foreach (var (tag, tick, actor, track, length, divisor) in new[]
                 {
-                    ("road", 78, 807, 0, 46, 2),
+                    ("road", 335, 807, 0, 46, 2),
                     ("wing", air.Tick-15, air.Actor, 0, 46, 2),
-                    ("missile", air.Tick+8, air.Actor, air.ObjectId, 80, 8),
+                    ("missile", air.Tick+1, air.Actor, air.ObjectId, 48, 12),
                     ("armor", armor.Tick-8, armor.Actor, 0, 44, 2),
                     ("water", hull.Tick-6, hull.Actor, 0, 50, 2),
                     ("plant", mine.Tick-7, mine.Actor, 0, 38, 4),
@@ -119,7 +161,7 @@ public partial class Main
                 }
             }
             File.WriteAllBytes(Path.Combine(path,"shots.json"),JsonData.Write(shots));
-            GD.Print("P8 capture done ",index);
+            GD.Print("P9 capture done ",index);
             GetTree().Quit();
         }
         catch(Exception e){ GD.PrintErr(e); GetTree().Quit(1); }
@@ -162,7 +204,7 @@ internal partial class OperationDesk
         Game.RunTo(Game.Scenario.Seconds*10);
         Present();
         Expect(Game.Phase == Phase.End, "did not finish");
-        GD.Print($"P8 desktop verified {Game.Tick} / {Game.Home} / {Game.Alive} / {Game.Digest()}");
+        GD.Print($"P9 desktop verified {Game.Tick} / {Game.Home} / {Game.Alive} / {Game.Digest()}");
     }
 }
 #endif

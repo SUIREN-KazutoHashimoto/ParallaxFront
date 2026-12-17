@@ -56,6 +56,7 @@ public sealed partial class Operation
             if (e.Team == 0) Alive += b.Crew;
         }
         if (v2) { FitComponents(); reports = new Report[count]; PostReports(); }
+        if (v3) OpenBases();
         Checkpoint();
     }
 
@@ -84,12 +85,26 @@ public sealed partial class Operation
             support[d.Team] = d.Support;
             Events.Add(new(Tick, d.Support ? "assist" : "normal", -1, d.Team));
         }
+        if (v3)
+        {
+            DeliverScouting();
+            if (Tick % 10 == 1)
+            {
+                LaunchFlights(0);
+                LaunchFlights(1);
+            }
+        }
         Move();
         if (v2)
         {
             SettleMotion();
             Partition();
-            if (Tick % 10 == 0) { ObserveObjects(); Service(); }
+            if (Tick % 10 == 0)
+            {
+                ObserveObjects();
+                if (v3) { SampleScouts(); Bill(); }
+                Service();
+            }
             AdvanceObjects();
         }
         else if (Tick % 10 == 0)
@@ -137,6 +152,7 @@ public sealed partial class Operation
                 u.OrderTick = Tick;
                 Events.Add(new(Tick,"withdraw",i));
             }
+            if (v3 && !PrepareDuty(i)) continue;
             if (u.PendingPickup > 0 && Tick >= u.DeliveryTick)
             {
                 u.Task = u.PendingPickup - 1;
@@ -152,6 +168,7 @@ public sealed partial class Operation
                 u.GoalZ = u.Withdrawal ? e.Z : u.DestinationZ;
             }
             float factor = (.72f + u.Hp * .0028f) * (1 - .09f * p.Weight / p.Capacity);
+            if (v3) { Travel(i, factor); continue; }
             Movement.Advance(ref u.Pose, body, u.GoalX, u.GoalZ, factor, i, Tick);
             if (!u.Withdrawal || u.Task >= 0 || u.PendingPickup > 0) continue;
             float radius = body.Domain switch
@@ -162,11 +179,7 @@ public sealed partial class Operation
             var home = Movement.Waypoint(body, e.X, e.Z);
             if (Sq(u.Pose.X-home.X) + Sq(u.Pose.Z-home.Z) > Sq(radius))
                 continue;
-            u.Mode = Activity.Home;
-            u.Returned = u.Crew + u.Passengers;
-            Home += u.Returned;
-            u.Pose.Speed = 0;
-            Events.Add(new(Tick, "home", i, Count:u.Returned));
+            Homecoming(i);
         }
     }
 

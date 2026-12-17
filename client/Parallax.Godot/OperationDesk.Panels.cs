@@ -80,7 +80,7 @@ internal partial class OperationDesk
         search.MaxLength = 48;
         search.AddThemeFontOverride("font", Normal);
         search.AddThemeFontSizeOverride("font_size", 16);
-        search.PlaceholderText = "ID・種類・状態を検索";
+        search.PlaceholderText = view.V3 ? "ID・種類・偵察・帰投などで検索" : "ID・種類・状態を検索";
         int page = 0, category = 0;
         const int perPage = 9;
         string[] categories = ["すべて", "歩兵", "車両", "航空", "海上"];
@@ -123,7 +123,8 @@ internal partial class OperationDesk
                 return (category == 0 || category == group) && (term.Length == 0 ||
                     u.Entry.Id.Contains(term, StringComparison.OrdinalIgnoreCase) ||
                     body.Name.Contains(term, StringComparison.OrdinalIgnoreCase) ||
-                    Status(u.State.Mode).Contains(term, StringComparison.Ordinal));
+                    Callsign(u).Contains(term, StringComparison.Ordinal) ||
+                    Status(u).Contains(term, StringComparison.Ordinal));
             }).ToArray();
             int pages = Math.Max(1, (matches.Length + perPage - 1) / perPage);
             page = Math.Clamp(page, 0, pages - 1);
@@ -135,8 +136,8 @@ internal partial class OperationDesk
             {
                 Rect(rows, 0, y, 782, 1, Edge);
                 Text(rows, Short(u.Entry.Id, 14), 0, y, 164, 47, 16, TeamColors[u.Entry.Team], Mono);
-                Text(rows, Catalog.Bodies[(int)u.Entry.Kind].Name, 172, y, 247, 47, 16, Frost, Bold);
-                Text(rows, Status(u.State.Mode), 430, y, 115, 47, 16, Frost);
+                Text(rows, Callsign(u), 172, y, 247, 47, 16, Frost, Bold);
+                Text(rows, Status(u), 430, y, 115, 47, 16, Frost);
                 Text(rows, u.State.Hp.ToString(), 550, y, 89, 47, 16, Frost, Mono);
                 int slot = u.Index;
                 bool shown = OpPopulation.Shown(u);
@@ -162,19 +163,23 @@ internal partial class OperationDesk
         int index = Array.FindIndex(view.Units, u => u.Index == selected);
         if (index < 0) return;
         var u = view.Units[index];
-        var p = Dialog($"{Short(u.Entry.Id, 16)}    /    {Catalog.Bodies[(int)u.Entry.Kind].Name}", 970, 650);
+        string name = Catalog.Bodies[(int)u.Entry.Kind].Name;
+        string title = u.Service.Scout ? $"{Callsign(u)}    /    {name}" : name;
+        var p = Dialog($"{Short(u.Entry.Id, 16)}    /    {title}", 970, view.V3 ? 742 : 650);
         var s = u.State;
         int x = 24;
         void Row(int line, string title, string value)
         {
-            int y = 97 + line * 45;
+            int y = view.V3 ? 89 + line * 39 : 97 + line * 45;
             Text(p, title, x, y, 142, 34, 15, Dim);
             Text(p, value, x + 142, y, 209, 34, 16, Frost, Bold);
-            Rect(p, x, y + 39, 351, 1, Edge);
+            Rect(p, x, y + (view.V3 ? 36 : 39), 351, 1, Edge);
         }
-        Row(0, "行動", Status(s.Mode));
+        Row(0, "行動", Status(u));
         Row(1, "耐久", s.Hp.ToString());
-        Row(2, "移動速度", $"{s.Pose.Speed:0.0} m/s");
+        Row(2, "移動速度", view.V3
+            ? $"{s.Pose.Speed * 3.6f:0} km/h   {s.Pose.Speed:0.0} m/s"
+            : $"{s.Pose.Speed:0.0} m/s");
         Row(3, "残弾 / 予備", $"{s.Ammo} / {s.Reserve}");
         Row(4, "医療品", s.Medicine.ToString());
         Row(5, "人員 / 収容", $"{s.Crew} / {s.Passengers}");
@@ -182,14 +187,23 @@ internal partial class OperationDesk
         Row(7, "発信 / 受信", s.Received > 0 ? $"{Elapsed(s.Notice)} / {Elapsed(s.Received)}" : "未受信");
         Row(8, "帰還指示", s.Withdrawal ? "受信済み" : "未受信");
         Row(9, "最終被弾", s.LastHit > 0 ? Elapsed(s.LastHit) : "記録なし");
-        Row(10, "出撃費用", $"{Catalog.Evaluate(u.Entry.Kind, u.Entry.Gear).Cost:N0} pt");
+        Row(10, "配置費用", $"{Catalog.Evaluate(u.Entry.Kind, u.Entry.Gear).Cost:N0} pt");
+        if (view.V3)
+        {
+            var service = u.Service;
+            Row(11, "運用費", $"{service.Rate / 1000m:0.###} pt/秒");
+            Row(12, "累計運用費", $"{service.Spent / 1000m:#,0.###} pt");
+            Row(13, "出撃回数", $"{service.Sorties} 回");
+            Row(14, "活動可能時間", service.Capacity > 0 ? $"{service.Fuel:N0} / {service.Capacity:N0} 秒" : "—");
+            Row(15, "偵察報告の受信", service.ReportTick > 0 ? Elapsed(service.ReportTick) : "未受信");
+        }
 
         var stocks = Catalog.Stock(u);
         var states = u.Components.ToDictionary(c => c.MountId, StringComparer.Ordinal);
         Text(p, "搭載装備", 404, 94, 256, 40, 17, Sky, Bold);
         Text(p, "残量 / 容量", 694, 94, 104, 40, 15, Dim, Bold, Right);
         Text(p, "費用", 808, 94, 112, 40, 15, Dim, Bold, Right);
-        var list = Add(p, new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled }, 404, 141, 542, 482);
+        var list = Add(p, new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled }, 404, 141, 542, view.V3 ? 574 : 482);
         var tree = Add(list, new VBoxContainer(), 0, 0, 518, 482);
         void Display(Mount[] mounts, int depth)
         {

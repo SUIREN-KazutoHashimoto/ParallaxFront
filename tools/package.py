@@ -134,7 +134,7 @@ def package(out, stage):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, required=True, help="New output directory")
-    parser.add_argument("--stage", default="P8", help="Distribution milestone, e.g. P8 or P8-r2")
+    parser.add_argument("--stage", default="P9", help="Distribution milestone, e.g. P9 or P9-r2")
     args = parser.parse_args()
     if not re.fullmatch(r"P[0-9]+(?:-r[1-9][0-9]*)?", args.stage):
         parser.error("Expected a stage such as P0 or P4-r2.")

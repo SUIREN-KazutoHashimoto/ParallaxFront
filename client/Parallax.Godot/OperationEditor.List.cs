@@ -92,7 +92,7 @@ internal partial class OperationEditor
         if (query.Length == 0) return true;
         bool Has(string value) => value.Contains(query, StringComparison.OrdinalIgnoreCase);
         bool Find(Mount[] list) => list.Any(m => Has(Catalog.Get(m.Part).Name) || Has(m.Part) || Find(m.Children));
-        return Has(unit.Id) || Has(BodyOf(unit).Name) || Has(unit.Kind.ToString()) || Find(unit.Gear);
+        return Has(unit.Id) || Has(BodyOf(unit).Name) || Has(DisplayName(unit)) || Has(unit.Kind.ToString()) || Find(unit.Gear);
     }
 
     // Only instantiate the visible page. Searching across thousands of units never creates a hidden row per result.
@@ -148,7 +148,7 @@ internal partial class OperationEditor
         foreach (var row in rows.Skip(page * PageSize).Take(PageSize))
         {
             bool header = row.Actor < 0;
-            string name = Catalog.Bodies[(int)row.Kind].Name;
+            string name = header ? Catalog.Bodies[(int)row.Kind].Name : DisplayName(draft.Roster[row.Actor]);
             string id = header ? "" : draft.Roster[row.Actor].Id;
             bool open = expanded.Contains(row.Kind);
             var b = KeyPad(rosterPanel, "", 0, y, 352, 30, () =>
@@ -212,11 +212,14 @@ internal partial class OperationEditor
         var e = Current;
         var stats = ProfileOf(e.Kind, e.Gear);
         Text(details, Short(e.Id, 14), 18, 12, 167, 35, 17, Accent, Mono);
-        Text(details, BodyOf(e).Name, 177, 12, 187, 35, 19, Paper, Bold);
+        Text(details, DisplayName(e), 177, 12, 187, 35, 19, Paper, Bold);
         Text(details, $"{stats.Cost:N0} pt", 352, 12, 110, 35, 17, Amber, Mono, Right);
         Preview(e, stats);
         Text(details, $"X  {e.X:0.#}     Z  {e.Z:0.#}", 19, 304, 219, 28, 14, Subtle, Mono);
-        Text(details, "ドラッグで回転   /   ホイールで拡大", 212, 304, 250, 28, 13, Subtle, align: Right);
+        string hint = V3
+            ? $"出撃 {Operation.Upkeep(e, false) / 1000m:0.###}   /   基地 {Operation.Upkeep(e, true) / 1000m:0.###} pt/秒"
+            : "ドラッグで回転   /   ホイールで拡大";
+        Text(details, hint, 212, 304, 250, 28, 13, V3 ? Amber : Subtle, align: Right);
         void Stat(int column, int row, string label, string value)
         {
             int x = 18 + column * 153, y = 340 + row * 43;

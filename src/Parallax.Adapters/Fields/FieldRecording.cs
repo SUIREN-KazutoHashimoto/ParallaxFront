@@ -144,9 +144,13 @@ public sealed partial class FieldRecording
     {
         var header = JsonData.Read<RecordingHeader>(ReadInside(directory, "match.json", DataLimit));
         bool legacy = header.FormatVersion == 2 && header.Build is Product.SurveyBuild or Product.EditorBuild;
-        bool current = header.FormatVersion == 3 && header.Build is Product.Build or Product.OperationBuild or Product.ArenaBuild or Product.ExerciseBuild or Product.AnalysisBuild or Product.PhaseBuild;
+        // The field format stayed at v3 while new releases added optional capabilities.
+        bool supportsUsage = header.Build is Product.Build or Product.PlannerBuild;
+        bool supportsArena = supportsUsage || header.Build is Product.OperationBuild or Product.ArenaBuild;
+        bool supportsBranch = supportsArena || header.Build is Product.ExerciseBuild or Product.AnalysisBuild;
+        bool current = header.FormatVersion == 3 && (supportsBranch || header.Build == Product.PhaseBuild);
         if (!legacy && !current || header.Ruleset != FieldScenario.Rule || header.MatchId == Guid.Empty ||
-            header.ParentId != null && header.Build is not (Product.Build or Product.OperationBuild or Product.ArenaBuild or Product.ExerciseBuild or Product.AnalysisBuild))
+            header.ParentId != null && !supportsBranch)
             throw new ReplayError("compatibility", Product.Build + "/" + FieldScenario.Rule, "unsupported");
 
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -181,7 +185,7 @@ public sealed partial class FieldRecording
         Same("mods.lock.json", config, JsonData.Write(content.Lock));
         foreach (var (name, bytes) in content.Files) CheckDigest("content/" + name, JsonData.Digest(bytes.AsSpan()));
 
-        if (header.Build is not (Product.Build or Product.OperationBuild or Product.ArenaBuild) && content.Draft.Roster.Any(u =>
+        if (!supportsArena && content.Draft.Roster.Any(u =>
             u.Equipment?.At("arena") != null || u.Equipment?.At("pack") != null))
             throw new ReplayError("compatibility", Product.Build + "/" + FieldScenario.Rule, "unsupported");
 
@@ -215,7 +219,7 @@ public sealed partial class FieldRecording
         {
             throw new ReplayError("inputs.ndjson", "valid simultaneous batch", e.Code, session.Tick);
         }
-        if (header.Build == Product.Build &&
+        if (supportsUsage &&
             (header.Files.ContainsKey(ModelCallsFile) || File.Exists(Path.Combine(directory, ModelCallsFile))))
         {
             var bytes = Get(ModelCallsFile, ModelCallsLimit);

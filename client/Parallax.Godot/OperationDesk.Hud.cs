@@ -131,6 +131,7 @@ internal partial class OperationDesk
         KeyButton(tips, "操作方法", 338, 7, 110, 36, Controls, "カメラ・再生・LLM の操作", 14);
 
         BuildObjectPanel();
+        BuildLogistics();
         inspector = Bar(hud, 18, 550, 328, 196);
         fields[0] = Text(inspector, "", 14, 7, 257, 36, 18, Sky, Bold);
         KeyButton(inspector, "×", 282, 7, 36, 31, () => Select(-1, false), "選択を解除", 18);
@@ -180,8 +181,10 @@ internal partial class OperationDesk
     {
         bool modern = view.V2;
         int nextDecision = audience == -1 ? ClipAtDecision(int.MaxValue) : int.MaxValue;
-        edition.Text = nextDecision == int.MaxValue ? "統合作戦    /    OPERATION  " + (modern ? "08" : "07") :
-            $"統合作戦 08   /   次回判断 {Elapsed(nextDecision)}";
+        string version = view.V3 ? "09" : modern ? "08" : "07";
+        edition.Text = nextDecision == int.MaxValue ? "統合作戦    /    OPERATION  " + version :
+            $"統合作戦 {version}   /   次回判断 {Elapsed(nextDecision)}";
+        RefreshLogistics();
         records.Disabled = edit.Disabled = audience != -1;
         settings.Disabled = !modern || audience != -1;
         policies.Disabled = audience == 2;
@@ -212,23 +215,26 @@ internal partial class OperationDesk
         Span<int> totals = stackalloc int[2], active = stackalloc int[2];
         totals.Clear();
         active.Clear();
-        inspector.Visible = false;
+        bool showInspector = false;
         foreach (var u in view.Units)
         {
             int team = u.Entry.Team;
             totals[team]++;
             if (u.State.Mode is not (Activity.Disabled or Activity.Lost or Activity.Home)) active[team]++;
             if (u.Index != selected) continue;
-            inspector.Visible = true;
+            showInspector = true;
             Tint(fields[0], TeamColors[team]);
-            fields[0].Text = $"{Short(u.Entry.Id, 10)}   {Catalog.Bodies[(int)u.Entry.Kind].Name}";
+            fields[0].Text = $"{Short(u.Entry.Id, 10)}   {Callsign(u)}";
             var s = u.State;
-            fields[1].Text = $"{Status(s.Mode)}     耐久 {s.Hp}     速度 {s.Pose.Speed:0.0} m/s";
+            fields[1].Text = view.V3
+                ? $"{Status(u)}    耐久 {s.Hp}    {s.Pose.Speed * 3.6f:0.0} km/h"
+                : $"{Status(s.Mode)}     耐久 {s.Hp}     速度 {s.Pose.Speed:0.0} m/s";
             fields[2].Text = $"残弾 {s.Ammo}     医療品 {s.Medicine}     予備 {s.Reserve}";
             fields[3].Text = $"人員 {s.Crew}     収容 {s.Passengers}     帰還 {s.Returned}";
-            fields[4].Text = s.Received <= 0 ? "情報を受信していません" :
+            fields[4].Text = view.V3 ? ServiceLine(u.Service) : s.Received <= 0 ? "情報を受信していません" :
                 $"直近の受信   {Elapsed(s.Received)}    /    {(view.Tick - s.Received) * .1:0.0} 秒前";
         }
+        inspector.Visible = showInspector;
         for (int i = 0; i < 2; i++)
         {
             strengths[i].Text = totals[i] == 0 ? "—" : $"{active[i]}/{totals[i]}";

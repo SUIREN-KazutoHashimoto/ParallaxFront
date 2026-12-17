@@ -1,4 +1,4 @@
-"""Validate P8 and P7 portable scenarios and both published examples, optionally against the CLI."""
+"""Validate P7 through P9 portable scenarios and published examples, optionally against the CLI."""
 
 import argparse
 from collections import Counter, defaultdict
@@ -29,6 +29,21 @@ def read(text):
 
 
 def negative_cases(example):
+    duplicate = deepcopy(example)
+    duplicate["roster"].append(dict(duplicate["roster"][1], id="B2"))
+    duplicate["budget"] = 10000
+    yield "duplicate position", False, duplicate
+    if example["ruleset"] == "operation-v3":
+        for label, team, key, value in (
+            ("attacker inland", 0, "x", 241),
+            ("defender inland", 1, "x", 3855),
+            ("ground in airbase", 0, "z", 900),
+            ("aircraft in depot", 1, "kind", "Jet")
+        ):
+            data = deepcopy(example)
+            data["roster"][team][key] = value
+            yield label, True, data
+
     # The second field is false when only the product can check the error.
     for label, structural, location, value in (
         ("unknown field", True, ["unused"], 42),
@@ -48,7 +63,6 @@ def negative_cases(example):
         ("zero stack", True, ["roster", 0, "gear", 2, "count"], 0),
         ("budget exceeded by one", False, ["budget"], example["budget"] - 1),
         ("duplicate owner", False, ["roster", 1, "id"], "A1"),
-        ("duplicate position", False, ["roster", 1, "x"], 1200),
         ("duplicate nested ID", False, ["roster", 0, "gear", 2, "id"], "chip"),
         ("incompatible child", False, ["roster", 0, "gear", 0, "children", 0, "part"], "memory-2"),
         ("capacity exceeded", False, ["roster", 0, "gear", 2, "count"], 99),
@@ -108,11 +122,17 @@ def verify_standard(standard, costs, bodies, parts):
         require(expected == reported["cost"] <= 200000, "Incorrect standard cost")
         require(reported["remaining"] == standard["budget"] - expected, "Incorrect remaining budget")
         require(reported["people"] == sum(bodies[u["kind"]]["crew"] for u in units), "Incorrect count")
-        if standard["ruleset"] == "operation-v2":
+        if standard["ruleset"] in ("operation-v2", "operation-v3"):
             equipped = {family for u in units for family in families(u["gear"])}
             require({"mine", "grenade", "aam"} <= equipped, "Missing P8 equipment")
         else:
             require(expected == 135412, "Changed P7 roster price")
+        if standard["ruleset"] == "operation-v3":
+            require(standard["seconds"] == 1500, "Unexpected v3 sortie window")
+            require(bodies["Jet"]["speed"] >= 150, "Catalog reports legacy jet speed")
+            upkeep = reported["upkeep"]
+            require(upkeep["scouts"] == 36 and 0 < upkeep["baseRate"] * 10 < upkeep["deployedRate"],
+                    "Incorrect scouts or standby upkeep")
 
 
 def compare(cli, folder, validator, sample, invalid):
@@ -124,7 +144,7 @@ def compare(cli, folder, validator, sample, invalid):
         return read(proc.stdout if code == 0 else proc.stderr)
 
     ruleset = sample["ruleset"]
-    selection = ("--ruleset", ruleset) if ruleset == "operation-v1" else ()
+    selection = () if ruleset == "operation-v3" else ("--ruleset", ruleset)
     catalog = run("catalog", *selection)
     require(catalog["ruleset"] == ruleset, "Wrong catalog ruleset")
     bodies, parts, family_count = verify_catalog(validator, catalog)
@@ -161,7 +181,7 @@ def main():
     schema = read((SDK / "contracts/operation.scenario.schema.json").read_text(encoding="utf-8"))
     Draft202012Validator.check_schema(schema)
     validator = Draft202012Validator(schema)
-    for number, ruleset in (("08", "operation-v1"), ("09", "operation-v2")):
+    for number, ruleset in (("08", "operation-v1"), ("09", "operation-v2"), ("10", "operation-v3")):
         doc = (SDK / f"{number}_OPERATION_JA.md").read_text(encoding="utf-8")
         sample = read(doc.split("```json\n", 1)[1].split("```", 1)[0])
         require(sample["ruleset"] == ruleset, "Wrong example ruleset")

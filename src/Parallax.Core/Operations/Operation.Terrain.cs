@@ -66,7 +66,7 @@ public sealed partial class Operation
             int rows = sea ? Contacts.SeaWidth : Contacts.LandRows;
             int start = sea ? Contacts.SeaStart : 0;
             int x = Math.Min((int)u.Pose.X >> shift, columns - 1), z = Math.Min((int)u.Pose.Z >> shift, rows - 1);
-            var hull = Footprint.For(body.Kind, u.Pose.Yaw, Active(u));
+            var hull = Footprint.For(body.Kind, u.Pose.Yaw, Active(u) && Deployed(i));
             map.Hulls[i] = hull;
             map.Impulse[i] = default;
 

@@ -46,7 +46,12 @@ internal partial class OperationDesk : Control
         Stage.Picked += i => Select(i, false);
         hud = Add(this, new Control { MouseFilter = MouseFilterEnum.Ignore }, 0, 0, 1440, 900);
         BuildHud();
-        Start(new Operation(Formation.StandardV2()), true);
+        Start(new Operation(Formation.StandardV3()), true);
+        // Start beside the first recon flight. F follows it without a roster search.
+        BaseCamera(0, Domain.Air);
+        int scout = Array.FindIndex(view.Units, u => u.Entry.Team == 0 && u.Service.Scout &&
+            Catalog.Bodies[(int)u.Entry.Kind].Domain == Domain.Air);
+        if (scout >= 0) Select(view.Units[scout].Index, false);
     }
 
     public void FitScreen(Rect2 bounds)
@@ -63,7 +68,7 @@ internal partial class OperationDesk : Control
         Game = game;
         audience = selected = seekTo = -1;
         seekEncounter = false;
-        if (run && game.Units.Length > 807) selected = 807;
+        nextBase = 0;
         fraction = 0;
         timeline.MaxValue = game.Scenario.Seconds * 10;
         toast.Visible = false;
@@ -257,6 +262,7 @@ internal partial class OperationDesk : Control
             case Key.Key8: ChangeSpeed(8); break;
             case Key.H: ShowHud(!hud.Visible); break;
             case Key.F: Follow(); break;
+            case Key.B: CycleBase(); break;
             case Key.O: Stage.Overview(); break;
             case Key.G: Stage.Skim(); break;
             case Key.Pageup: Cycle(-1); break;

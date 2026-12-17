@@ -115,7 +115,8 @@ internal sealed class OpModel
         foreach (var child in node.GetChildren()) Remember(child);
     }
 
-    public void Pose(Unit state, float time, ComponentState[]? components = null, ObjectEvent? action = null)
+    public void Pose(Unit state, float time, ComponentState[]? components = null,
+        ObjectEvent? action = null, ServiceState service = default)
     {
         var m = state.Pose;
         bool wreck = state.Mode is Activity.Disabled or Activity.Lost;
@@ -125,10 +126,11 @@ internal sealed class OpModel
             foreach (var (node, material) in skins)
                 node.MaterialOverride = damaged ? VehicleModels.OpScorch(finish) : material;
         }
-        float drive = wreck ? 0 : Mathf.Clamp(m.Speed / body.Speed, 0, 1);
+        float limit = service == default ? body.Speed : Movement.TopSpeed(body.Kind, service.Scout);
+        float drive = wreck ? 0 : Mathf.Clamp(m.Speed / limit, 0, 1);
         float steering = Mathf.Clamp(m.Bank * 13f, -1, 1);
         float distance = m.Distance / length;
-        float clock = wreck ? 0 : time + phase;
+        float clock = wreck || service.Duty is Duty.Standby or Duty.Servicing ? 0 : time + phase;
         foreach (var store in stores) store.Pose(components, state.Ammo);
         if (payload != null) payload.Visible = preview || state.Reserve > 0;
         if (turret != null)

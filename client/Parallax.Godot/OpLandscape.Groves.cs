@@ -6,7 +6,7 @@ internal static partial class Forest
 {
     // Keep the manoeuvring ground open. Hedges are ankle to waist high, while
     // mature trees follow the coast path and the steep hills beyond the plain.
-    internal static ImageTexture OperationGrove(Node3D root, List<ShaderMaterial> wind)
+    internal static ImageTexture OperationGrove(Node3D root, Node3D oldGrowth, List<ShaderMaterial> wind)
     {
         var deciduous = Foliage(false);
         var conifer = Foliage(true);
@@ -18,13 +18,13 @@ internal static partial class Forest
         var shade = new CanopyShade(4112, 2576);
         var rng = new Random(8752);
         float R(float a, float b) => Mathf.Lerp(a, b, rng.NextSingle());
-        var cells = new Dictionary<(int X, int Z, Kind Species), List<Plant>>();
+        var cells = new Dictionary<(int X, int Z, Kind Species, bool Cleared), List<Plant>>();
 
         void Grow(float x, float z, Kind type, float scale)
         {
             float y = OpLandscape.Height(x, z);
             if (y < 2.2f || Math.Abs(z - 2048) < 7 || x < 0 || x > 4096) return;
-            var cell = ((int)(x / 256), (int)(z / 256), type);
+            var cell = ((int)(x / 256), (int)(z / 256), type, OpLandscape.Clearance(x, z));
             if (!cells.TryGetValue(cell, out var list)) cells.Add(cell, list = []);
             float tall = R(.82f, 1.23f);
             var frame = new Basis(Vector3.Up, R(0, Mathf.Tau)).ScaledLocal(new Vector3(scale, tall * scale, scale));
@@ -60,7 +60,7 @@ internal static partial class Forest
             foreach (var plant in list) box = box.Expand(plant.Transform.Origin);
             box = box.Grow(6);
             box.Size += Vector3.Up * (bush ? 1 : 25);
-            Batch(root, mesh, list, box, 0, bush ? 332 : 0);
+            Batch(cell.Cleared ? oldGrowth : root, mesh, list, box, 0, bush ? 332 : 0);
         }
         return shade.Texture();
     }

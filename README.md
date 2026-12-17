@@ -1,9 +1,11 @@
 # Parallax Front
 
-ユニットが装備を通して受け取った情報をもとに行動する様子を観戦するシミュレーターです。P8 では「統合作戦」から始まります。自由カメラで地上すれすれから上空まで移動し、試合の記録から各陣営の判断を見直せます。
+ユニットが装備を通して受け取った情報をもとに行動する様子を観戦するシミュレーターです。P9 では「統合作戦」から始まります。自由カメラで地上すれすれから上空まで移動し、試合の記録から各陣営の判断を見直せます。
 
 - [配布版の起動と操作](distribution/README_JA.md)
 - [OpenAI API と Ollama の設定、送信内容と利用料](distribution/LLM_JA.md)
+- [P9 基地、偵察、運用費と出撃](sdk/10_OPERATION_JA.md)
+- [P9 の標準戦と検証結果](docs/P9-validation.md)
 - [P8 統合作戦の編成、装備、方針選択と記録](sdk/09_OPERATION_JA.md)
 - [P8 の検証記録](docs/P8-validation.md)
 - [P7 の編成、部品、記録の仕様](sdk/08_OPERATION_JA.md)
@@ -41,7 +43,7 @@
 
 OpenAI を選ぶと自陣営に許されたゲーム情報が外部に送られ、プレイヤーが設定した API キーの所有者に利用料が発生する場合があります。世界全体の状態や敵の座標はモデルに渡しません。再生と照合には記録した判断を使い、再問い合わせは行いません。キーの設定、送信回数の制限、失敗時の動作と CLI 例は [接続ガイド](distribution/LLM_JA.md) をご覧ください。
 
-新規の統合作戦は `operation-v2` です。P7 の `.pfop` と編成 JSON も読み込めます。`ruleset` を省略した編成は互換性のため `operation-v1` になります。P7 の標準編成を作るには `operation generate --ruleset operation-v1 --out legacy.json` を使います。統合作戦の LLM 設定と物体の追従には v2 が必要です。
+新規の統合作戦は `operation-v3` です。P7・P8 の `.pfop` と編成 JSON も読み込めます。`ruleset` を省略した編成は互換性のため `operation-v1` になります。P7 の標準編成を作るには `operation generate --ruleset operation-v1 --out legacy.json` を使います。統合作戦の LLM 設定と物体の追従には v2 以降が必要です。
 
 ## 以前のシナリオを試す
 
@@ -124,11 +126,11 @@ tools/field-flight.sh artifacts/first-islands
 [公式の .NET 用エクスポートテンプレート](https://godotengine.org/download/archive/4.8-stable/) をエディターと同じ版で用意します。Linux x64 から両プラットフォーム用の自己完結版を作成し、展開して確認できます。
 
 ```bash
-python3 tools/package.py --stage P8 --out artifacts/dist
-python3 tools/check-package.py --stage P8 --out artifacts/dist
+python3 tools/package.py --stage P9 --out artifacts/dist
+python3 tools/check-package.py --stage P9 --out artifacts/dist
 ```
 
-`artifacts/dist` に `ParallaxFront-P8-linux-x64.zip`、`ParallaxFront-P8-win-x64.zip`、`SHA256SUMS` を出力します。Windows 版では PE 形式、アーキテクチャ、依存物、同梱データ、ZIP の整合性を検査します。Linux 版ではシステムの .NET SDK に依存せずにゲームを起動し、配布 CLI で v2 の記録、送信回数0での方針維持、P7 の再現性などを検証します。Windows 上での実行確認と P8 の性能評価はこの検査に含まれません。
+`artifacts/dist` に `ParallaxFront-P9-linux-x64.zip`、`ParallaxFront-P9-win-x64.zip`、`SHA256SUMS` を出力します。Windows 版では PE 形式、アーキテクチャ、依存物、同梱データ、ZIP の整合性を検査します。Linux 版ではシステムの .NET SDK に依存せずにゲームを起動し、配布 CLI で v3 の記録、送信回数0での方針維持、P7・P8 の再現性などを検証します。Windows 上での実行確認と P9 の性能評価はこの検査に含まれません。
 
 ## コードの配置
 

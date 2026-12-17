@@ -76,45 +76,60 @@ public sealed partial class Operation
         for (int i = 0; i < Units.Length; ++i)
         {
             ref var u = ref Units[i];
-            if (!Active(u) || u.DispatchAt != 0 || Profiles[i].Strength == 0 || u.Withdrawal) continue;
+            if (!Active(u) || !CanFight(i) || u.DispatchAt != 0 || Profiles[i].Strength == 0 || u.Withdrawal) continue;
             var layer = bodies[i].Domain;
-            int sensor = -1, layers = 1 << (int)layer;
+            int own = 1 << (int)layer;
+            int sensor = -1, layers = v3 ? 0 : own, missileLayers = 0;
             // A fitted child belongs to the payload, not to the parent vehicle's receiver.
             for (int k = first[i]; k < first[i+1]; k++)
             {
                 if (!Enabled(k)) continue;
                 var family = sockets[k].Part.Family;
-                if ((family is "radar" or "sonar" or "optics") && sockets[k].Parent == -1) sensor = k;
+                if ((family is "radar" or "sonar" or "optics") && sockets[k].Parent == -1 &&
+                    (!v3 || sensor < 0 || sockets[sensor].Part.Family != "radar")) sensor = k;
+                if (v3 && sockets[k].Pool == Resource.Magazine) layers |= own;
                 if (slots[k].Remaining == 0) continue;
-                layers |= family switch
+                missileLayers |= family switch
                 {
                     "aam" or "sam" => 1 << (int)Domain.Air,
                     "ssm" or "agm" => 1 << (int)Domain.Ground,
                     "asm" => 1 << (int)Domain.Sea,
                     _ => 0
                 };
+                if (v3 && sockets[k].Pool == Resource.Special && !Missile(family)) layers |= own;
             }
             // Everyone has a short-range game sight. Extra board layers require a receiver.
-            if (sensor < 0) layers = 1 << (int)layer;
+            layers |= missileLayers;
+            if (sensor < 0) layers &= own;
             int other = -1;
-            float best = 96 * 96;
+            float best = float.MaxValue;
+            var eye = v3 ? Centre(i) : default;
             for (int band = 0; band < 4; ++band)
             {
                 if ((layers & (1 << band)) == 0) continue;
+                int range = v3 ? Sight(bodies[i], sensor < 0 ? null : sockets[sensor].Part.Family,
+                    (missileLayers & (1 << band)) != 0) : 96;
+                int span = (range + 63) / 64;
+                float limit = Math.Min(best, range * range);
                 int centre = Sector((Domain)band, u.Pose);
-                for (int dz = -2; dz <= 2; ++dz)
-                for (int dx = -2; dx <= 2; ++dx)
+                for (int dz = -span; dz <= span; ++dz)
+                for (int dx = -span; dx <= span; ++dx)
                 {
                     if ((uint)((centre & 63) + dx) >= 64 || (uint)(((centre >> 6) & 63) + dz) >= 64) continue;
                     int cell = centre + dz * 64 + dx;
                     if (haze.Contains(cell)) continue;
                     for (int j = heads[cell]; j >= 0; j = next[j])
                     {
-                        if (Roster[j].Team == Roster[i].Team || Relief(j)) continue;
+                        if (Roster[j].Team == Roster[i].Team || Relief(j) || !Deployed(j)) continue;
                         float distance = Gap(u.Pose, Units[j].Pose);
-                        if (distance >= best) continue;
+                        if (distance >= limit) continue;
+                        if (v3)
+                        {
+                            distance += Sq(Centre(j).Y - eye.Y);
+                            if (distance >= limit) continue;
+                        }
                         other = j;
-                        best = distance;
+                        limit = best = distance;
                     }
                 }
             }
@@ -157,10 +172,12 @@ public sealed partial class Operation
             route.Pending = default;
             route.Due = 0;
         }
-        if (route.Due == 0 && (Tick - piece.Born) % 3 == 0 && route.Address >= 0)
+        if (route.Due == 0 && (v3 || (Tick - piece.Born) % 3 == 0) && route.Address >= 0)
         {
             int subject = route.Address;
-            if (Active(Units[subject]) && !haze.Contains(Sector(bodies[subject].Domain, Units[subject].Pose)))
+            if (Active(Units[subject]) && Deployed(subject) &&
+                (!v3 || Vector3.DistanceSquared(piece.P, Centre(subject)) <= Sq(1800)) &&
+                !haze.Contains(Sector(bodies[subject].Domain, Units[subject].Pose)))
             {
                 route.Due = Tick + piece.Receiver;
                 route.Pending = new(Centre(subject), bodies[subject].Domain, Tick, route.Due);

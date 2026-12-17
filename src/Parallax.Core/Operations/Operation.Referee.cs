@@ -11,7 +11,7 @@ public sealed partial class Operation
         Array.Fill(heads, -1);
         for (int i = 0; i < Units.Length; i++)
         {
-            if (!Active(Units[i])) continue;
+            if (!Active(Units[i]) || !Deployed(i)) continue;
             int k = Sector(bodies[i].Domain, Units[i].Pose);
             next[i] = heads[k];
             heads[k] = i;
@@ -101,7 +101,7 @@ public sealed partial class Operation
         for (int i = 0; i < Units.Length; i++)
         {
             ref Unit supplier = ref Units[i];
-            if (!Active(supplier) || supplier.Reserve == 0) continue;
+            if (!Active(supplier) || !CanFight(i) || supplier.Reserve == 0) continue;
             int sector = Sector(bodies[i].Domain, supplier.Pose);
             for (int j = heads[sector]; j != -1 && supplier.Reserve > 0; j = next[j])
             {
@@ -130,7 +130,8 @@ public sealed partial class Operation
     {
         carriers.Clear();
         for (int j=0; j<Units.Length; j++)
-            if (Profiles[j].Seats > 0 && linked[j] && Active(Units[j])) carriers.Add(j);
+            if (Profiles[j].Seats > 0 && linked[j] && Active(Units[j]) &&
+                (CanFight(j) || (v3 && books[j].Duty == Duty.Inbound && Units[j].Withdrawal))) carriers.Add(j);
         for (int i = 0; i < Units.Length; i++)
         {
             ref var request = ref Units[i];

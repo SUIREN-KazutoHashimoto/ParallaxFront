@@ -61,7 +61,9 @@ public sealed class OperationPlanner : IDisposable
                 .Where(i => scenario.Roster[i].Team == team).ToArray();
             groups = Enumerable.Range(0, 4).Select(group =>
                 own.Where(i => Group(scenario.Roster[i].Kind) == group)
-                    .GroupBy(i => Catalog.Bodies[(int)scenario.Roster[i].Kind].Domain)
+                    // Wide cargo aircraft keep their reserved wing clearance on the v3 apron.
+                    .GroupBy(i => (Catalog.Bodies[(int)scenario.Roster[i].Kind].Domain,
+                        scenario.Ruleset == "operation-v3" && scenario.Roster[i].Kind == Kind.Cargo))
                     .Select(layer => layer.ToArray()).ToArray()).ToArray();
             Facts = [team, .. groups.Select(group => group.Sum(layer => layer.Length))];
             Counts = groups.Select(group => group.Any(layer => layer.Length >= 3) ? 3
@@ -111,8 +113,8 @@ public sealed class OperationPlanner : IDisposable
         try
         {
             if (active != null) throw new ValidationError("STALE", "This planner is already bound to a match.");
-            if (source.Ruleset != "operation-v2")
-                throw new ValidationError("RULESET", "Planning requires operation-v2.");
+            if (source.Ruleset is not ("operation-v2" or "operation-v3"))
+                throw new ValidationError("RULESET", "Planning requires operation-v2 or operation-v3.");
             Formation.Validate(source);
             if (phases.Length > 0 && phases[^1] > source.Seconds * 10)
                 throw new ValidationError("SCHEDULE", "A phase exceeds the game duration.");

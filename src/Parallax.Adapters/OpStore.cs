@@ -50,8 +50,16 @@ public static class OpStore
     private sealed record Manifest(int Format, string Ruleset, int Tick, string Digest,
         string ScenarioHash, string DirectivesHash, Dictionary<int, string> Checkpoints, int EventCount);
 
-    // v1 archives store bare arrays. v2 adds the planner audit to the hash-checked
-    // inputs and an independent, ordered object journal to each 300-tick block.
+    // v2 and v3 share the planner audit and object journal. The ruleset selects
+    // how the initial inputs are simulated, including v3 base and sortie state.
+    private static int Format(string ruleset) => ruleset switch
+    {
+        "operation-v1" => 1,
+        "operation-v2" => 2,
+        "operation-v3" => 3,
+        _ => throw new ArgumentException("Unknown operation ruleset.")
+    };
+
     private sealed record Inputs(Directive[] Directives, PlannerEntry[] Plans);
     private sealed record Block(IEnumerable<Incident> Events, IEnumerable<ObjectEvent> Objects);
 
@@ -122,13 +130,13 @@ public static class OpStore
     public static void Save(string path, Operation game)
     {
         Formation.Validate(game.Scenario);
-        bool v2 = game.Scenario.Ruleset == "operation-v2";
+        int format = Format(game.Scenario.Ruleset);
         // On rewind the parent timeline can still be present in memory. A phase is
         // decided now, but its command is queued for the following tick.
         var inputs = new Inputs(
             [.. game.Directives.Where(d => d.Tick <= game.Tick + 1)],
             [.. game.Plans.Where(p => p.Tick <= game.Tick)]);
-        if (v2) ValidatePlans(game.Scenario, inputs, game.Tick);
+        if (format >= 2) ValidatePlans(game.Scenario, inputs, game.Tick);
         else Require(inputs.Plans.Length == 0, "v1 planner history");
         WriteNew(path, stream =>
         {
@@ -142,10 +150,10 @@ public static class OpStore
             }
 
             var scenario = Put(ScenarioFile, game.Scenario, ScenarioLimit);
-            var directives = v2 ? Put(Commands, inputs, DirectiveLimit) : Put(Commands, inputs.Directives, DirectiveLimit);
+            var directives = format >= 2 ? Put(Commands, inputs, DirectiveLimit) : Put(Commands, inputs.Directives, DirectiveLimit);
             foreach (var (name, events) in Journal(game))
                 Put(name, events, JournalLimit);
-            Put(Header, new Manifest(v2 ? 2 : 1, game.Scenario.Ruleset, game.Tick, game.Digest(), scenario,
+            Put(Header, new Manifest(format, game.Scenario.Ruleset, game.Tick, game.Digest(), scenario,
                 directives, Checkpoints(game), game.Events.Count), BoundedFiles.ManifestLimit);
         });
     }
@@ -192,7 +200,7 @@ public static class OpStore
     {
         var events = game.Events;
         var objects = game.ObjectEvents;
-        bool v2 = game.Scenario.Ruleset == "operation-v2";
+        bool withObjects = Format(game.Scenario.Ruleset) >= 2;
         int cursor = 0, objectCursor = 0;
         for (int start = 0; start <= game.Tick; start += Interval)
         {
@@ -201,7 +209,7 @@ public static class OpStore
             var incidents = events.Skip(first).Take(cursor - first);
             int objectFirst = objectCursor;
             while (objectCursor < objects.Count && objects[objectCursor].Tick < start + Interval) objectCursor++;
-            yield return ($"events/{start:D5}.json", v2
+            yield return ($"events/{start:D5}.json", withObjects
                 ? new Block(incidents, objects.Skip(objectFirst).Take(objectCursor - objectFirst))
                 : incidents);
         }
@@ -228,8 +236,7 @@ public static class OpStore
         }
 
         var header = Decode<Manifest>(Read(Header, BoundedFiles.ManifestLimit));
-        bool v2 = header is { Format: 2, Ruleset: "operation-v2" };
-        Require((v2 || header is { Format: 1, Ruleset: "operation-v1" }) && header.Tick is >= 0 and <= 36000, Header);
+        Require(header.Format == Format(header.Ruleset) && header.Tick is >= 0 and <= 36000, Header);
         var bytes = Read(ScenarioFile, ScenarioLimit);
         Require(header.ScenarioHash == JsonData.Digest(bytes), ScenarioFile);
         var scenario = Decode<Scenario>(bytes);
@@ -239,8 +246,8 @@ public static class OpStore
 
         bytes = Read(Commands, DirectiveLimit);
         Require(header.DirectivesHash == JsonData.Digest(bytes), Commands);
-        var inputs = v2 ? Decode<Inputs>(bytes) : new Inputs(Decode<Directive[]>(bytes), []);
-        if (v2) ValidatePlans(scenario, inputs, header.Tick);
+        var inputs = header.Format >= 2 ? Decode<Inputs>(bytes) : new Inputs(Decode<Directive[]>(bytes), []);
+        if (header.Format >= 2) ValidatePlans(scenario, inputs, header.Tick);
         var directives = inputs.Directives;
         var game = new Operation(scenario);
         foreach (var input in directives)

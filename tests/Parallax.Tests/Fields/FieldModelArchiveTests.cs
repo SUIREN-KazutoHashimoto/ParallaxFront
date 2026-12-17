@@ -54,11 +54,18 @@ public sealed class FieldModelArchiveTests
         return game;
     }
 
-    [Fact]
-    public void MixedUsageIsReadOnlyOnReplayAndFollowsOnlyInheritedDecisionsOnFork()
+    [Theory]
+    [InlineData(Product.Build)]
+    [InlineData("pf-0.6.0-p8.1")]
+    public void MixedUsageIsReadOnlyOnReplayAndFollowsOnlyInheritedDecisionsOnFork(string build)
     {
         using var box = new Sandbox();
         var original = Record(box);
+        var manifest = box.At("match/match.json");
+        var header = JsonNode.Parse(File.ReadAllBytes(manifest))!;
+        Assert.Equal(Product.Build, header["build"]!.GetValue<string>());
+        header["build"] = build;
+        File.WriteAllBytes(manifest, JsonData.Write(header));
         var replay = FieldRecording.Verify(box.At("match")).Replay();
         replay.Seek(original.Tick);
         Assert.Null(replay.Question);
