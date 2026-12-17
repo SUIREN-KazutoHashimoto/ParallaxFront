@@ -24,8 +24,11 @@ internal partial class FieldDesk
         return p;
     }
 
+    private bool updatingCredentials;
+
     private void CloseDialog()
     {
+        if (updatingCredentials) return;
         DismissPreview();
         StopPlanning();
         board.BlockInput = false;

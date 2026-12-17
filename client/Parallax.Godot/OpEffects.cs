@@ -46,7 +46,22 @@ internal sealed partial class OpEffects
     public void WritePcm(Stream stream, int frames) => sound.WritePcm(stream, frames);
     public void Stop() => sound.Stop();
 
-    public void Update(OpView view, Vector3 eye, float t)
+    public void ClearTransient()
+    {
+        sound.Stop();
+        clock = -1;
+        identity = 0;
+        vapor.Begin();
+        vapor.End();
+        glow.Begin();
+        glow.End();
+        spill.Visible = false;
+        releases.Clear();
+        streaks.Clear();
+        releasedThrough = -1;
+    }
+
+    public void Update(OpView view, Vector3 eye, float t, OpObjectVisual objects, int followed)
     {
         listener = new(world.GetViewport().GetCamera3D()?.GlobalBasis ?? Basis.Identity, eye);
         now = (view.Tick - 1 + t) * .1f;
@@ -86,6 +101,9 @@ internal sealed partial class OpEffects
         identity = key;
         int first = jump || clock < 0 ? view.Tick : clock + 1;
 
+        if (view.V2)
+            DrawReleased(view, objects, followed, t, jump || releasedThrough < 0 ? view.Tick : releasedThrough + 1);
+
         foreach (var ev in view.Events)
         {
             if (ev.Tick > view.Tick || view.Tick - ev.Tick > 30) continue;
@@ -104,6 +122,9 @@ internal sealed partial class OpEffects
                 }
                 continue;
             }
+            // Only old replays need reconstructed trajectories and moving endpoints.
+            // V2 records the actual burst on ObjectEvents, even for a destroyed actor.
+            if (view.V2) continue;
             if (ev.Kind is not ("impact" or "lost" or "disable" or "wreck") ||
                 !visible.TryGetValue(ev.Actor, out int a)) continue;
             ref readonly var source = ref view.Units[a];

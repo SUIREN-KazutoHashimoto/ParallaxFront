@@ -13,6 +13,8 @@ internal partial class OperationStage : SubViewportContainer
     private readonly Dictionary<int, int> indices = [];
     private OpLandscape landscape = null!;
     private OpPopulation population = null!;
+    private OpObjectVisual objects = null!;
+    private bool discontinuity;
     private OpView? current, previous;
     private bool dirty;
     private int selected = -1;
@@ -97,6 +99,7 @@ internal partial class OperationStage : SubViewportContainer
         Camera.Current = true;
         landscape = new OpLandscape(world);
         population = new OpPopulation(world);
+        objects = new OpObjectVisual(world);
         Effects = new OpEffects(world);
         VisibilityChanged += OnVisibility;
         Resized += Invalidate;
@@ -126,10 +129,22 @@ internal partial class OperationStage : SubViewportContainer
         if (Effects != null) Effects.Muted = Muted || !Playing || BlockInput || !IsVisibleInTree();
     }
 
+    // Invalidate transients before changing audience, opening a replay or jumping along the timeline.
+    public void ClearTransient()
+    {
+        if (FollowingObject >= 0) DetachSubject();
+        previous = null;
+        discontinuity = true;
+        objects.Reset();
+        Effects.ClearTransient();
+        marker.QueueRedraw();
+        dirty = true;
+    }
+
     public void Present(OpView view)
     {
         bool first = current == null;
-        bool continuous = Playing && current != null && current.Tick + 1 == view.Tick &&
+        bool continuous = !discontinuity && Playing && current != null && current.Tick + 1 == view.Tick &&
             current.Units.Length == view.Units.Length;
         indices.Clear();
         for (int i = 0; i < view.Units.Length; i++)
@@ -149,6 +164,10 @@ internal partial class OperationStage : SubViewportContainer
             view.Units[slot].Entry.Id != subject))
             DetachSubject();
 
+        discontinuity = false;
+        objects.Present(view, continuous);
+        if (FollowingObject >= 0 && !objects.TryGet(FollowingObject, 1, out _, out _, out _))
+            DetachSubject();
         previous = continuous ? current : null;
         current = view;
         dirty = true;
@@ -177,13 +196,14 @@ internal partial class OperationStage : SubViewportContainer
     private void Render()
     {
         if (!dirty || current == null || !IsVisibleInTree()) return;
-        if (Following >= 0) AimAtSubject();
+        if (Tracking) AimAtSubject();
         dirty = false;
         var eye = Camera.Position;
         float fraction = Blend;
         landscape.Update(eye, (current.Tick - 1 + fraction) * .1, current);
         population.Update(current, eye, selected, fraction);
-        Effects.Update(current, eye, fraction);
+        objects.Draw(current, fraction);
+        Effects.Update(current, eye, fraction, objects, FollowingObject);
         viewport.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
     }
 
@@ -210,6 +230,20 @@ internal partial class OperationStage : SubViewportContainer
     // A single marker for a distant selected unit. At close range keep the model unobscured.
     private void DrawMarker()
     {
+        if (FollowingObject >= 0)
+        {
+            if (!objects.TryGet(FollowingObject, Blend, out var point, out _, out var shape)) return;
+            float clearRange = shape switch
+            {
+                PropShape.Missile => 26, PropShape.Rocket => 13, PropShape.Mine or PropShape.Shell => 4, _ => 2.2f
+            };
+            if (Camera.Position.DistanceSquaredTo(point) < clearRange * clearRange ||
+                Camera.IsPositionBehind(point) || Occluded(Camera.Position, point)) return;
+            var c = Camera.UnprojectPosition(point);
+            marker.DrawArc(c, 14, 0, Mathf.Tau, 32, new Color("08141fde"), 3, true);
+            marker.DrawArc(c, 14, 0, Mathf.Tau, 32, new Color("fce194"), 1, true);
+            return;
+        }
         if (!indices.TryGetValue(selected, out int slot) || current == null) return;
         var unit = current.Units[slot];
         var (lift, radius) = Silhouette(unit.Entry.Kind);
@@ -267,6 +301,7 @@ internal partial class OperationStage : SubViewportContainer
             hit = index;
         }
         if (hit < 0) return;
+        if (FollowingObject >= 0) DetachSubject();
         selected = hit;
         dirty = true;
         Picked?.Invoke(hit);

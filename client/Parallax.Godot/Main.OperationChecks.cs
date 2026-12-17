@@ -32,6 +32,11 @@ public partial class Main
             await Draw("opening");
             if (kind == "checks")
             {
+                GD.Print("Planner checks ", PlannerDialog.Checks(desk));
+                desk.ShowSettings(true);
+                await Draw("planner");
+                desk.ShowSettings(false);
+                GD.Print("Operations checks ", await desk.CheckDeskV2(Draw));
                 var editor = Add(desk, new OperationEditor(), 0,0,1440,900);
                 editor.Initialize(game.Scenario,_=>{},()=>{});
                 await Draw("editor");
@@ -40,7 +45,6 @@ public partial class Main
                 await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
                 await desk.CheckOperation();
                 await Draw("verified");
-                await desk.StressOperation(path);
                 GetTree().Quit();
                 return;
             }
@@ -51,42 +55,71 @@ public partial class Main
             stage.Playing = true;
             stage.Scale3D = 1;
             int index = 0;
-            foreach (var (tag, tick, actor, length) in new[]
-                { ("road", 78, 807, 56), ("wing", 255, 886, 92), ("armor", 767, 801, 138),
-                  ("water", 1229, 921, 78), ("column", 1501, 46, 62), ("front", 1901, 34, 110),
-                  ("tower", 2011, -1, 66), ("exit", 2480, 385, 72) })
+            // Locate the actors and objects in the simulated history, not in a scripted scene.
+            game.RunTo(2200);
+            ObjectEvent First(string family, string action) =>
+                game.ObjectEvents.First(e => e.Family == family && e.Kind == action);
+            var air = First("aam", "launch");
+            var hull = First("asm", "launch");
+            var armor = First("main", "shoot");
+            var mine = First("mine", "plant");
+            var pop = game.ObjectEvents.First(e => e.ObjectId == mine.ObjectId && e.Kind == "blast");
+            var toss = First("grenade", "throw");
+            var cloud = First("smoke", "smoke");
+            foreach (var (tag, tick, actor, track, length, divisor) in new[]
+                {
+                    ("road", 78, 807, 0, 46, 2),
+                    ("wing", air.Tick-15, air.Actor, 0, 46, 2),
+                    ("missile", air.Tick+8, air.Actor, air.ObjectId, 80, 8),
+                    ("armor", armor.Tick-8, armor.Actor, 0, 44, 2),
+                    ("water", hull.Tick-6, hull.Actor, 0, 50, 2),
+                    ("plant", mine.Tick-7, mine.Actor, 0, 38, 4),
+                    ("mine", pop.Tick-11, mine.Actor, mine.ObjectId, 44, 2),
+                    ("throw", toss.Tick-6, toss.Actor, 0, 32, 4),
+                    ("grenade", toss.Tick+2, toss.Actor, toss.ObjectId, 76, 4),
+                    ("burst", toss.Tick+21, toss.Actor, toss.ObjectId, 34, 2),
+                    ("smoke", cloud.Tick, cloud.Actor, cloud.ObjectId, 40, 2),
+                    ("tower", game.DemolitionTick-7, -1, 0, 64, 2)
+                })
             {
-                game.RunTo(tick);
+                game.Seek(tick);
                 desk.Present();
-                stage.Mark(actor);
+                stage.Rate = 2f / divisor;
                 for (int n=0; n<length; n++)
                 {
-                    if (n % 2 == 0) { game.Step(); desk.Present(); }
-                    stage.TickFraction = (n%2) / 2f;
+                    if (n % divisor == 0) { game.Step(); desk.Present(); }
+                    stage.TickFraction = (n%divisor) / (float)divisor;
+                    stage.Mark(actor);
                     if (!film && n != 0 && n != length / 2 && n != length - 1) continue;
                     float a = (float)n / length;
-                    var target = actor < 0 ? new Vector3(2048,28,2048) : stage.PositionOf(actor);
+                    var target = actor < 0 ? new Vector3(2048,28,2048) :
+                        track > 0 ? stage.ObjectPosition(track) : stage.PositionOf(actor);
+                    if (target == Vector3.Zero) throw new InvalidOperationException($"Missing {tag} {track}");
                     Vector3 offset;
                     switch (tag)
                     {
-                        case "wing": offset = new(-20 + 15*a,8,22); break;
+                        case "wing": offset = new(-17 + 15*a,7,19); break;
+                        case "missile": offset = new(-5+3*a,2,6); break;
                         case "road": offset = new(10-15*a,3.6f,10); target.Y += 1.3f; break;
-                        case "armor": offset = new(-23+3*a,6,8-6*a); target += new Vector3(7,1.4f,0); break;
-                        case "water": offset = new(-15+30*a,10,-36); target.Y += 3; break;
+                        case "armor": offset = new(7-4*a,4,-13); target.Y += 1.4f; break;
+                        case "water": offset = new(-29+24*a,12,-41); target.Y += 4; break;
                         case "tower": offset = new(-90+34*a,30,78); break;
-                        case "column": offset = new(3.5f-6*a, 1.25f,4); target.Y += 1.25f; break;
-                        case "front": offset = new(-12+3*a,6,5); target += new Vector3(2,1,0); break;
-                        default: offset = new(24,34+50*a,-26-22*a); break;
+                        case "plant": offset = new(2-2*a, 1,2.5f); target.Y += .68f; break;
+                        case "mine": offset = new(-.95f-3*a*a,.48f+1.5f*a*a,1.3f+3*a*a); break;
+                        case "throw": offset = new(1-2*a,1.55f,2.5f); target.Y += 1.12f; break;
+                        case "grenade": offset = new(-.68f-.4f*a,.48f,.72f); break;
+                        case "burst": offset = new(-4-3*a,2.4f,4+2*a); target.Y += .7f; break;
+                        default: offset = new(-10+6*a,4,12); target.Y += 2; break;
                     }
                     stage.Look(target + offset, target);
                     await Draw($"frame-{index:D5}");
                     stage.Effects.WritePcm(pcm,2400);
-                    shots.Add(new {index,tag,game.Tick,actor,target = new[]{target.X,target.Y,target.Z}});
+                    shots.Add(new {index,tag,game.Tick,actor,track,stage.Rate,target = new[]{target.X,target.Y,target.Z}});
                     if (index++ % 30 == 0) GD.Print(tag," ",index," at tick ",game.Tick," / ",timer.Elapsed);
                 }
             }
             File.WriteAllBytes(Path.Combine(path,"shots.json"),JsonData.Write(shots));
-            GD.Print("P7 capture done ",index);
+            GD.Print("P8 capture done ",index);
             GetTree().Quit();
         }
         catch(Exception e){ GD.PrintErr(e); GetTree().Quit(1); }
@@ -95,30 +128,10 @@ public partial class Main
 
 internal partial class OperationDesk
 {
-    internal async Task StressOperation(string path)
+    internal void ShowSettings(bool show)
     {
-        var sample = new List<object>();
-        foreach (int count in new[] {1872,4096})
-        {
-            var game = new Operation(count == 1872 ? Formation.Standard() : Formation.Stress(count));
-            Start(game,false);
-            Stage.Overview();
-            Stage.Scale3D = .5f;
-            game.RunTo(500); Present();
-            await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-            var frames = new List<double>();
-            for (int i=0;i<25;i++)
-            {
-                var start = System.Diagnostics.Stopwatch.GetTimestamp();
-                game.Step(); Present();
-                await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-                frames.Add(System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds);
-            }
-            frames.Sort();
-            sample.Add(new { count, fps = 1000 / frames.Average(), medianMs = frames[12], p95Ms = frames[23],
-                peakBytes = System.Diagnostics.Process.GetCurrentProcess().PeakWorkingSet64, game.Tick, digest = game.Digest() });
-        }
-        File.WriteAllBytes(Path.Combine(path,"render.json"), JsonData.Write(sample));
+        if (show) ConfigurePlanner();
+        else CloseModal();
     }
 
     internal async Task CheckOperation()
@@ -149,7 +162,7 @@ internal partial class OperationDesk
         Game.RunTo(Game.Scenario.Seconds*10);
         Present();
         Expect(Game.Phase == Phase.End, "did not finish");
-        GD.Print($"P7 desktop verified {Game.Tick} / {Game.Home} / {Game.Alive} / {Game.Digest()}");
+        GD.Print($"P8 desktop verified {Game.Tick} / {Game.Home} / {Game.Alive} / {Game.Digest()}");
     }
 }
 #endif

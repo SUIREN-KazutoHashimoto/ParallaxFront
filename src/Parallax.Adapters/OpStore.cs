@@ -1,6 +1,7 @@
 using System.IO.Compression;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Parallax.Adapters.Planning;
 using Parallax.App;
 using Parallax.Core.Operations;
 
@@ -49,6 +50,11 @@ public static class OpStore
     private sealed record Manifest(int Format, string Ruleset, int Tick, string Digest,
         string ScenarioHash, string DirectivesHash, Dictionary<int, string> Checkpoints, int EventCount);
 
+    // v1 archives store bare arrays. v2 adds the planner audit to the hash-checked
+    // inputs and an independent, ordered object journal to each 300-tick block.
+    private sealed record Inputs(Directive[] Directives, PlannerEntry[] Plans);
+    private sealed record Block(IEnumerable<Incident> Events, IEnumerable<ObjectEvent> Objects);
+
     public static void SaveScenario(string path, Scenario scenario)
     {
         Formation.Validate(scenario);
@@ -76,7 +82,8 @@ public static class OpStore
     private static T Checked<T>(Func<T> read)
     {
         try { return read(); }
-        catch (Exception e) when (e is ValidationError or JsonException or InvalidDataException or OverflowException)
+        catch (Exception e) when (e is ValidationError or JsonException or InvalidDataException or
+            EndOfStreamException or OverflowException)
         {
             throw new ArgumentException("Invalid operation file.", e);
         }
@@ -115,6 +122,14 @@ public static class OpStore
     public static void Save(string path, Operation game)
     {
         Formation.Validate(game.Scenario);
+        bool v2 = game.Scenario.Ruleset == "operation-v2";
+        // On rewind the parent timeline can still be present in memory. A phase is
+        // decided now, but its command is queued for the following tick.
+        var inputs = new Inputs(
+            [.. game.Directives.Where(d => d.Tick <= game.Tick + 1)],
+            [.. game.Plans.Where(p => p.Tick <= game.Tick)]);
+        if (v2) ValidatePlans(game.Scenario, inputs, game.Tick);
+        else Require(inputs.Plans.Length == 0, "v1 planner history");
         WriteNew(path, stream =>
         {
             using var zip = new ZipArchive(stream, ZipArchiveMode.Create, true);
@@ -127,12 +142,10 @@ public static class OpStore
             }
 
             var scenario = Put(ScenarioFile, game.Scenario, ScenarioLimit);
-            // A rewind can retain the parent timeline in memory. Only include changes
-            // through this point and commands already queued for the following tick.
-            var directives = Put(Commands, game.Directives.Where(d => d.Tick <= game.Tick + 1), DirectiveLimit);
+            var directives = v2 ? Put(Commands, inputs, DirectiveLimit) : Put(Commands, inputs.Directives, DirectiveLimit);
             foreach (var (name, events) in Journal(game))
                 Put(name, events, JournalLimit);
-            Put(Header, new Manifest(1, game.Scenario.Ruleset, game.Tick, game.Digest(), scenario,
+            Put(Header, new Manifest(v2 ? 2 : 1, game.Scenario.Ruleset, game.Tick, game.Digest(), scenario,
                 directives, Checkpoints(game), game.Events.Count), BoundedFiles.ManifestLimit);
         });
     }
@@ -140,18 +153,59 @@ public static class OpStore
     private static Dictionary<int, string> Checkpoints(Operation game) =>
         game.Hashes.Where(p => p.Key <= game.Tick).OrderBy(p => p.Key).ToDictionary();
 
+    // Only the normalized game choices and token counts may enter the audit. Untrusted
+    // records must never select a live provider or install connection settings.
+    private static void ValidatePlans(Scenario scenario, Inputs inputs, int tick)
+    {
+        Require(inputs.Plans.Length <= 2 * (1 + tick / 10), "planner count");
+        if (inputs.Plans.Length == 0) return;
+        var commands = inputs.Directives.ToHashSet();
+        int last = -1;
+        HashSet<(int Tick, int Team)> seen = [];
+        foreach (var p in inputs.Plans)
+        {
+            if (p == null || p.Team is < 0 or > 1 || p.Tick < 0 || p.Tick < last || p.Tick > tick ||
+                !seen.Add((p.Tick, p.Team)) || p.Provider is not ("ollama" or "openai") ||
+                p.ModelId is not { Length: 64 } || !p.ModelId.All(char.IsAsciiHexDigitLower) ||
+                p.InputTokens < 0 || p.OutputTokens < 0)
+                throw new ArgumentException("Invalid planner entry.");
+            last = p.Tick;
+            if (p.Purpose == "placement")
+            {
+                Require(p.Tick == 0 && p.Reason == "ok" && OperationPlanner.ValidLayout(scenario, p.Team, p.Choice),
+                    "placement decision");
+                continue;
+            }
+
+            Require(p.Purpose == "phase" && p.Tick > 0 && p.Tick % 10 == 0 &&
+                p.Choice is "keep" or "normal" or "support", "phase decision");
+            Require(p.Reason == "ok" || (p.Choice == "keep" && p.Reason is "timeout" or "disconnected" or
+                "limit" or "key" or "auth" or "rate" or "refusal" or "http" or "invalid" or "stale" or "cancelled"),
+                "decision reason");
+            if (p.Choice != "keep")
+                Require(commands.Contains(new(p.Tick + 1, p.Team, p.Choice == "support")), "decision command");
+        }
+    }
+
     // Lazily serialize one block at a time. No snapshot or second event timeline is retained.
-    private static IEnumerable<(string Name, IEnumerable<Incident> Entries)> Journal(Operation game)
+    private static IEnumerable<(string Name, object Entries)> Journal(Operation game)
     {
         var events = game.Events;
-        int cursor = 0;
+        var objects = game.ObjectEvents;
+        bool v2 = game.Scenario.Ruleset == "operation-v2";
+        int cursor = 0, objectCursor = 0;
         for (int start = 0; start <= game.Tick; start += Interval)
         {
             int first = cursor;
             while (cursor < events.Count && events[cursor].Tick < start + Interval) cursor++;
-            yield return ($"events/{start:D5}.json", events.Skip(first).Take(cursor - first));
+            var incidents = events.Skip(first).Take(cursor - first);
+            int objectFirst = objectCursor;
+            while (objectCursor < objects.Count && objects[objectCursor].Tick < start + Interval) objectCursor++;
+            yield return ($"events/{start:D5}.json", v2
+                ? new Block(incidents, objects.Skip(objectFirst).Take(objectCursor - objectFirst))
+                : incidents);
         }
-        Require(cursor == events.Count, "journal");
+        Require(cursor == events.Count && objectCursor == objects.Count, "journal");
     }
 
     public static Operation Load(string path) => Checked(() =>
@@ -174,16 +228,20 @@ public static class OpStore
         }
 
         var header = Decode<Manifest>(Read(Header, BoundedFiles.ManifestLimit));
-        Require(header is { Format: 1, Ruleset: "operation-v1", Tick: >= 0 and <= 36000 }, Header);
+        bool v2 = header is { Format: 2, Ruleset: "operation-v2" };
+        Require((v2 || header is { Format: 1, Ruleset: "operation-v1" }) && header.Tick is >= 0 and <= 36000, Header);
         var bytes = Read(ScenarioFile, ScenarioLimit);
         Require(header.ScenarioHash == JsonData.Digest(bytes), ScenarioFile);
         var scenario = Decode<Scenario>(bytes);
         Formation.Validate(scenario);
+        Require(scenario.Ruleset == header.Ruleset, "ruleset");
         Require(header.Tick <= scenario.Seconds * 10 && entries.Count == header.Tick / Interval + 2, "tick");
 
         bytes = Read(Commands, DirectiveLimit);
         Require(header.DirectivesHash == JsonData.Digest(bytes), Commands);
-        var directives = Decode<Directive[]>(bytes);
+        var inputs = v2 ? Decode<Inputs>(bytes) : new Inputs(Decode<Directive[]>(bytes), []);
+        if (v2) ValidatePlans(scenario, inputs, header.Tick);
+        var directives = inputs.Directives;
         var game = new Operation(scenario);
         foreach (var input in directives)
         {
@@ -216,6 +274,13 @@ public static class OpStore
             Require(source.ReadByte() == -1, name);
         }
         Require(entries.Count == 0, "unknown entries");
+        // External decisions are evidence, not live requests. Directives already reproduced
+        // their consequences above. Install only verified history after the full replay.
+        foreach (var plan in inputs.Plans)
+        {
+            Require(plan.Tick < game.Tick || game.Winner < 0, "decision after match");
+            game.RecordPlan(plan);
+        }
         return game;
     });
 }

@@ -6,7 +6,7 @@ namespace Parallax.Client;
 internal sealed partial class OpEffects
 {
     // Live output and exported footage use the same stereo mixer. All source positions
-    // come from projected actors, and a perspective change flushes even the device queue.
+    // come from projected actors or events. A perspective change also flushes the device queue.
     private sealed class OpMix
     {
         private const int Rate = FieldSound.SampleRate;
@@ -15,7 +15,18 @@ internal sealed partial class OpEffects
         private readonly Vector2[] buffer = new Vector2[1024];
         private readonly MemoryStream background = new(4096);
         private readonly Voice[] voices = new Voice[16];
-        private static readonly float[][] Clips = [Clip(0), Clip(1), Clip(2), Clip(3)];
+        // IDs 0–3 retain the original operation-v1 sounds and levels. All material is synthesized
+        // locally once. The audio renderer needs only the event position and a sound ID.
+        private static readonly (float Reach, float Gain, float[] Samples)[] Clips =
+        [
+            (26, .41f, Clip(0)), (72, .53f, Clip(1)), (150, .65f, Clip(2)), (525, .77f, Clip(3)),
+            (105, .64f, Equipment(4, 1.55f)), // launch
+            (6, .36f, Equipment(5, .39f)),    // placement
+            (8, .34f, Equipment(6, .32f)),    // throw
+            (12, .37f, Equipment(7, .24f)),   // bounce
+            (18, .31f, Equipment(8, 2.4f)),   // smoke
+            (34, .49f, Equipment(9, 1.2f))    // flare
+        ];
         private AudioStreamGeneratorPlayback? output;
         private int capacity;
         private long updated;
@@ -81,22 +92,78 @@ internal sealed partial class OpEffects
             return sample;
         }
 
+        private static float[] Equipment(int type, float seconds)
+        {
+            var samples = new float[(int)(seconds * Rate)];
+            var random = new Random(1120 + type);
+            float bass = 0, mid = 0, treble = 0;
+            static float Tone(float t, float hz) => MathF.Sin(MathF.Tau * t * hz);
+            static float Pulse(float t, float start, float rise, float tail)
+            {
+                float x = t - start;
+                return x <= 0 ? 0 : Math.Min(1, x / rise) * MathF.Exp(-x / tail);
+            }
+
+            for (int i = 0; i < samples.Length; ++i)
+            {
+                float t = (float)i / Rate;
+                float noise = random.NextSingle() * 2 - 1;
+                bass += .024f * (noise - bass);
+                mid += .16f * (noise - mid);
+                treble += .63f * (noise - treble);
+                float rumble = 6 * bass, rustle = 2.2f * (mid - bass), hiss = treble - mid;
+                float wave = type switch
+                {
+                    // Low transient followed by a rolling band of air.
+                    4 => (.66f * Tone(t, 74 + 119 * MathF.Exp(-30 * t)) + hiss) * Pulse(t, 0, .001f, .068f)
+                        + (rumble + .51f * rustle + .26f * hiss) * Pulse(t, .016f, .075f, .48f)
+                            * (.89f + .11f * Tone(t, 13)),
+                    // Soft scrape, then a short mechanical click.
+                    5 => (.9f * rustle + .45f * rumble) * Pulse(t, 0, .035f, .092f)
+                        + (.51f * Tone(t, 784) + .34f * Tone(t, 1960) + hiss) * Pulse(t, .145f, .001f, .024f),
+                    // Fabric and air as the hand comes forward.
+                    6 => hiss * Pulse(t, 0, .001f, .013f)
+                        + (rumble + .6f * rustle) * Pulse(t, .022f, .10f, .055f) * 3,
+                    // Brief knock and damped metal resonance.
+                    7 => (rustle + .5f * hiss) * Pulse(t, 0, .0005f, .012f)
+                        + (.44f * Tone(t, 341) + .29f * Tone(t, 1105)) * Pulse(t, 0, .001f, .038f),
+                    8 => (.79f * hiss + .23f * rustle) * Pulse(t, 0, .066f, 1.86f)
+                        * (.84f + .11f * Tone(t, 3.3f) + .05f * Tone(t, 7.6f)),
+                    // Ignition pop, rising whistle and sputter.
+                    9 => (rumble + hiss) * Pulse(t, 0, .001f, .042f)
+                        + (.18f * Tone(t, 492 + 165 * t) + .74f * hiss) * Pulse(t, .026f, .035f, .5f)
+                            * (.73f + .27f * Tone(t, 23)),
+                    _ => 0
+                };
+                samples[i] = Math.Clamp(wave, -1, 1) * Math.Min(1, (seconds - t) * 15);
+            }
+            return samples;
+        }
+
         private struct Voice
         {
             public int Clip, Cursor;
-            public Vector2 Level;
+            public Vector3 Origin;
+            public Vector2 Level, Target;
             public readonly float Power => Level.X + Level.Y;
+        }
+
+        private static Vector2 Stereo(Transform3D listener, Vector3 point, int clip, out float gain)
+        {
+            Vector3 offset = point - listener.Origin;
+            float distance = offset.Length();
+            float relative = distance / Clips[clip].Reach;
+            gain = relative > 15 ? 0 : Clips[clip].Gain / (1 + relative * relative * .48f);
+            if (gain == 0) return Vector2.Zero;
+            float pan = Math.Clamp(.85f * offset.Dot(listener.Basis.X) / Math.Max(distance, .5f), -1, 1);
+            return gain * new Vector2(MathF.Sqrt(1 - pan), MathF.Sqrt(1 + pan));
         }
 
         public void Cue(Transform3D listener, Vector3 point, int clip, int seed)
         {
-            Vector3 offset = point - listener.Origin;
-            float distance = offset.Length();
-            float reach = clip switch { 0 => 26f, 1 => 72, 2 => 150, _ => 525 };
-            float relative = distance / reach;
-            if (relative > 15) return;
-            float gain = (.41f + .12f * clip) / (1 + relative * relative * .48f);
-            float pan = .85f * offset.Dot(listener.Basis.X) / Math.Max(distance, .5f);
+            if ((uint)clip >= Clips.Length) return;
+            var level = Stereo(listener, point, clip, out float gain);
+            if (level == Vector2.Zero) return;
             int slot = 0;
             for (int i = 1; i < voices.Length; i++)
                 if (voices[i].Power < voices[slot].Power) slot = i;
@@ -106,13 +173,22 @@ internal sealed partial class OpEffects
             voices[slot] = new Voice
             {
                 Clip = clip,
-                Level = gain * new Vector2(MathF.Sqrt(1 - pan), MathF.Sqrt(1 + pan)),
+                Origin = point,
+                Level = level, Target = level,
                 Cursor = -((seed * 3571) & 2047)
             };
         }
 
         public void Update(Transform3D listener, List<(string, Vector3, bool)> engines)
         {
+            // The camera can turn or follow a projectile while its launch sound decays
+            // at the original position. Never query the live object or its owner here.
+            foreach (ref var voice in voices.AsSpan())
+            {
+                if (voice.Clip < 4) continue;
+                voice.Target = Stereo(listener, voice.Origin, voice.Clip, out _);
+                if (voice.Target == Vector2.Zero) voice = default;
+            }
             var eye = listener.Origin;
             bool coast = eye.Z >= 2545;
             ambience.Update(listener, eye.Y - OpLandscape.Height(eye.X, eye.Z),
@@ -173,10 +249,13 @@ internal sealed partial class OpEffects
             {
                 ref var v = ref voices[j];
                 if (v.Power <= 0) continue;
-                var clip = Clips[v.Clip];
+                var clip = Clips[v.Clip].Samples;
                 int end = Math.Min(n, clip.Length - v.Cursor);
                 for (int i = Math.Max(0, -v.Cursor); i < end; ++i)
+                {
+                    if (v.Clip >= 4) v.Level = v.Level.Lerp(v.Target, 1f / (.015f * Rate));
                     buffer[i] += v.Level * clip[v.Cursor + i];
+                }
                 v.Cursor += n;
                 if (v.Cursor >= clip.Length) v = default;
             }

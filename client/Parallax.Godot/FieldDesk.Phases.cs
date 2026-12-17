@@ -1,7 +1,6 @@
 using System.Collections.Immutable;
 using System.Diagnostics;
 using Godot;
-using Parallax.Adapters.Planning;
 using Parallax.App;
 using Parallax.App.Fields;
 using Parallax.App.Planning;
@@ -20,7 +19,8 @@ internal partial class FieldDesk
     private CancellationTokenSource? waiting;
     private Task<PhaseAnswer>? inference;
     private PhaseQuestion? question;
-    private OllamaChat? phaseChat;
+    private IPhaseModel? phaseChat;
+    private int deadlineSeconds;
     private long requestStarted;
 #if DEBUG
     private IPhaseModel? simulatedPhase;
@@ -45,17 +45,20 @@ internal partial class FieldDesk
 
     private static string Origin(string source) => source switch
     {
-        "localLlm" => "ローカル LLM", "manual" => "手動", "branch" => "分岐", _ => "設定通り"
+        "localLlm" => "ローカル LLM", "openai" => "OpenAI", "ollama" => "Ollama", "manual" => "手動", "branch" => "分岐", _ => "設定通り"
     };
 
     private static string Resolution(string reason) => reason switch
     {
         "ok" => "確定", "skip" => "スキップ", "keep" => "維持", "invalid" => "回答不正",
+        "limit" => "送信上限", "key" => "キー未設定", "auth" => "認証失敗", "rate" => "利用制限",
+        "refusal" => "回答辞退", "http" => "通信エラー", "cancelled" => "中止",
         "timeout" => "時間切れ", "stale" => "期限外の回答", "disconnected" => "接続失敗", _ => "不明"
     };
 
     private void PhaseOptions()
     {
+        if (providerSetup != null) { ProviderOptions(); return; }
         var p = Modal("作戦フェーズ", "指定した時刻に一時停止し、各陣営が次の方針を選びます。空欄にすると無効になります。", 814, 681);
         Text(p, $"開始からの秒数    /    1 – {Draft.TimeLimitSeconds}     小さい順に指定", 31, 111, 715, 32, 16, Muted, Bold);
         scheduleInput = Ui.Input(p, 31, 156, 604, 48);
@@ -128,24 +131,26 @@ internal partial class FieldDesk
         }
         else
         {
-            Text(p, "ローカルモデルに問い合わせています", 32, 274, 749, 44, 20, White, Bold);
+            var route = providerSetup?.Routes.Single(r => r.TeamId == own.TeamId && r.Purpose == "phase");
+            deadlineSeconds = route?.Seconds ?? local.Seconds;
+            Text(p, $"{Origin(route?.Provider ?? "ollama")} に問い合わせています", 32, 274, 749, 44, 20, White, Bold);
             phaseDeadline = Text(p, "", 32, 332, 749, 48, 18, Mint, Bold);
             Text(p, "期限切れ・接続失敗・無効な回答の場合は現在の方針で再開します。\n採用結果は試合後に「方針の履歴」で確認できます。", 32, 419, 749, 72, 16, Muted);
             waiting = new();
-            phaseChat = new OllamaChat(local);
+            phaseChat = chat!.Router;
             IPhaseModel model = phaseChat;
 #if DEBUG
             if (simulatedPhase != null) model = simulatedPhase;
 #endif
             requestStarted = Stopwatch.GetTimestamp();
-            inference = PhaseModel.RequestAsync(model, own, ticket.PhaseId, local.Timeout, waiting.Token);
+            inference = PhaseModel.RequestAsync(model, own, ticket.PhaseId, TimeSpan.FromSeconds(deadlineSeconds + 1), waiting.Token);
             Countdown();
         }
     }
 
     private void Countdown()
     {
-        double left = Math.Max(0, local.Seconds - Stopwatch.GetElapsedTime(requestStarted).TotalSeconds);
+        double left = Math.Max(0, deadlineSeconds - Stopwatch.GetElapsedTime(requestStarted).TotalSeconds);
         phaseDeadline.Text = $"回答期限まで    {left:0.0} 秒";
     }
 
@@ -163,7 +168,6 @@ internal partial class FieldDesk
         waiting?.Cancel();
         waiting?.Dispose();
         waiting = null;
-        phaseChat?.Dispose();
         phaseChat = null;
         inference = null;
         question = null;
@@ -176,6 +180,30 @@ internal partial class FieldDesk
         if (game.Question != null) { PromptPhase(); return; }
         lastUpdate = Stopwatch.GetTimestamp();
         Refresh();
+    }
+
+    private void UsageReport(int page = 0)
+    {
+        var calls = game.ModelCalls;
+        int total = (calls.Count + 7) / 8;
+        int controlsY = 145 + Math.Min(8, calls.Count) * 60;
+        var p = Modal("LLM 利用履歴",
+            $"送信 {calls.Count(c => c.Sent)} 件    /    報告されたトークン数    入力 {calls.Sum(c => (long)c.InputTokens)}    出力 {calls.Sum(c => (long)c.OutputTokens)}",
+            942, controlsY + 85);
+        int y = 117;
+        foreach (var c in calls.Skip(page * 8).Take(8))
+        {
+            Text(p, $"T{c.Tick}    {Short(c.TeamId, 14)}", 32, y, 278, 44, 16, White, Bold);
+            Text(p, $"{Origin(c.Provider)}    /    {(c.Purpose == "phase" ? "方針" : "配置")}", 300, y, 192, 44, 16, Mint, Bold);
+            Text(p, Resolution(c.Reason), 500, y, 122, 44, 16, c.Reason == "ok" ? Muted : Gold);
+            Text(p, c.Sent ? $"入力 {c.InputTokens}    出力 {c.OutputTokens}" : "未送信", 624, y, 284, 44, 15, White, Mono, Right);
+            Rect(p, 32, y + 52, 876, 1, Line);
+            y += 60;
+        }
+        Button(p, "試合結果へ", 32, controlsY, 202, 51, Results);
+        Button(p, "前へ", 469, controlsY, 117, 51, () => UsageReport(page - 1)).Disabled = page == 0;
+        Text(p, $"{page + 1} / {total}", 591, controlsY, 175, 51, 16, White, Mono, Center);
+        Button(p, "次へ", 773, controlsY, 117, 51, () => UsageReport(page + 1)).Disabled = page + 1 >= total;
     }
 
     private void PolicyHistory(int index = 0)
@@ -194,7 +222,8 @@ internal partial class FieldDesk
             foreach (var c in batch.Choices.Skip(startTeam).Take(2))
             {
                 Text(p, $"{Short(c.TeamId, 10)}    {Policy(c.Applied)}", x, y, 332, 27, 16, White, Bold);
-                Text(p, $"{Origin(c.Source)}    /    {Policy(c.Choice)}    /    {Resolution(c.Reason)}",
+                var call = game.ModelCalls.FirstOrDefault(u => u.Tick == batch.AtTick && u.TeamId == c.TeamId);
+                Text(p, $"{Origin(call?.Provider ?? c.Source)}    /    {Policy(c.Choice)}    /    {Resolution(call?.Reason ?? c.Reason)}",
                     x, y + 26, 336, 26, 14, c.Reason is "ok" or "keep" ? Muted : Gold);
                 x += 345;
             }

@@ -6,19 +6,24 @@ namespace Parallax.Core.Operations;
 public sealed partial class Operation
 {
     private record Snapshot(Unit[] State, int Tick, int Home, int Alive, Phase Phase, int Hold,
-        int Demolition, int Winner, int Inputs, bool A, bool B, int Count);
+        int Demolition, int Winner, int Inputs, bool A, bool B, int Count, ObjectSnapshot? Scene);
+    private sealed record ObjectSnapshot(int Serial, int History, Slot[] Gear, Mail[] Mailboxes, Flight[] Live,
+        int[] Smoke, Report[] Reports);
     private readonly List<Snapshot> checkpoints = [];
 
     private void Checkpoint()
     {
         hashes[Tick] = Digest();
         checkpoints.Add(new((Unit[])Units.Clone(), Tick, Home, Alive, Phase, Hold,
-            DemolitionTick, Winner, command, support[0], support[1], Events.Count));
+            DemolitionTick, Winner, command, support[0], support[1], Events.Count,
+            !v2 ? null : new(serial, objectHistory.Count, (Slot[])slots.Clone(), (Mail[])mail.Clone(),
+                flights.ToArray(), haze.ToArray(), (Report[])reports.Clone())));
     }
 
     public void SetPolicy(int team, bool assist)
     {
         if (team is < 0 or > 1 || Winner >= 0) throw new ArgumentException("Invalid team or match already ended.");
+        plans.RemoveAll(x => x.Tick > Tick);
         directives.RemoveAll(x => x.Tick > Tick + 1);
         directives.Add(new(Tick + 1, team, assist));
     }
@@ -38,6 +43,17 @@ public sealed partial class Operation
             checkpoints.RemoveAll(x => x.Tick > tick);
             foreach (int t in hashes.Keys.Where(t => t > tick).ToArray()) hashes.Remove(t);
             p.State.CopyTo(Units, 0);
+            if (p.Scene is { } scene)
+            {
+                serial = scene.Serial;
+                objectHistory.RemoveRange(scene.History, objectHistory.Count-scene.History);
+                scene.Gear.CopyTo(slots,0);
+                scene.Mailboxes.CopyTo(mail,0);
+                scene.Reports.CopyTo(reports,0);
+                flights.Clear(); flights.AddRange(scene.Live);
+                haze.Clear(); haze.UnionWith(scene.Smoke);
+                for (int i = 0; i < Units.Length; ++i) Refit(i,false);
+            }
             (Tick, Home, Alive, Phase, Hold, DemolitionTick, Winner, command) =
                 (p.Tick,p.Home,p.Alive,p.Phase,p.Hold,p.Demolition,p.Winner,p.Inputs);
             support[0] = p.A; support[1] = p.B;
@@ -51,6 +67,7 @@ public sealed partial class Operation
         var copy = new Operation(Scenario);
         copy.directives.AddRange(directives.Where(d => d.Tick <= Tick));
         copy.RunTo(Tick);
+        copy.plans.AddRange(plans.Where(e => e.Purpose == "placement" || e.Tick < Tick));
         return copy;
     }
 
@@ -62,6 +79,17 @@ public sealed partial class Operation
             support[0] ? 1 : 0, support[1] ? 1 : 0, command };
         sha.AppendData(MemoryMarshal.AsBytes(header));
         sha.AppendData(MemoryMarshal.AsBytes(Units.AsSpan()));
+        if (v2)
+        {
+            sha.AppendData("operation-v2"u8);
+            sha.AppendData(MemoryMarshal.AsBytes(slots.AsSpan()));
+            sha.AppendData(MemoryMarshal.AsBytes(mail.AsSpan()));
+            sha.AppendData(MemoryMarshal.AsBytes(reports.AsSpan()));
+            sha.AppendData(MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(flights)));
+            Span<int> objects = stackalloc int[] { serial, objectHistory.Count, flights.Count, haze.Count };
+            sha.AppendData(MemoryMarshal.AsBytes(objects));
+            sha.AppendData(MemoryMarshal.AsBytes(haze.Order().ToArray().AsSpan()));
+        }
         return Convert.ToHexStringLower(sha.GetHashAndReset());
     }
 
@@ -87,7 +115,7 @@ public sealed partial class Operation
                 if (!Include(u.Source)) u.Source = -1;
                 if (!Include(u.Task)) u.Task = -1;
             }
-            visible.Add(new(i, Roster[i], u));
+            visible.Add(new(i, Roster[i], u) { Components = v2 ? ComponentsFor(i) : [] });
         }
         List<Incident> recent = [];
         for (int i = Events.Count - 1; i >= 0 && Events[i].Tick > Tick - 30; i--)
@@ -99,6 +127,13 @@ public sealed partial class Operation
         recent.Reverse();
         bool showCounts = individual < 0 && team != 1;
         return new(Tick,Phase,Hold,Winner,showCounts ? Home : -1,showCounts ? Alive : -1,
-            visible.ToArray(), recent.ToArray()) { Demolished = DemolitionTick > 0 };
+            visible.ToArray(), recent.ToArray())
+        {
+            V2 = v2, Demolished = DemolitionTick > 0,
+            Objects = !v2 || limited ? [] : flights.Select(f => Project(f)).ToArray(),
+            ObjectEvents = !v2 ? [] : objectHistory.AsEnumerable().Reverse().TakeWhile(e => e.Tick > Tick - 30)
+                .Where(e => !limited || (Include(e.Actor) && e.Kind is "plant" or "throw" or "launch" or "shoot"))
+                .Select(e => limited ? e with { ObjectId = -1 } : e).Reverse().ToArray()
+        };
     }
 }

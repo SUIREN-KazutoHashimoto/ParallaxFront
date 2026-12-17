@@ -1,14 +1,17 @@
 # Parallax Front
 
-同じ場所にいる駒でも、届いた情報によって行動が変わる様子を観戦するシミュレーターです。3D の地表を歩くように移動し、上空へ飛び上がり、各陣営の判断を記録から見直せます。
+ユニットが装備を通して受け取った情報をもとに行動する様子を観戦するシミュレーターです。P8 では「統合作戦」から始まります。自由カメラで地上すれすれから上空まで移動し、試合の記録から各陣営の判断を見直せます。
 
-- [統合作戦の編成、部品、記録の仕様](sdk/08_OPERATION_JA.md)
+- [配布版の起動と操作](distribution/README_JA.md)
+- [OpenAI API と Ollama の設定、送信内容と利用料](distribution/LLM_JA.md)
+- [P8 統合作戦の編成、装備、方針選択と記録](sdk/09_OPERATION_JA.md)
+- [P8 の検証記録](docs/P8-validation.md)
+- [P7 の編成、部品、記録の仕様](sdk/08_OPERATION_JA.md)
 - [P7 の勝敗、処理時間と配布版の検証](docs/P7-validation.md)
 - [模擬戦の100部品、手の選択と判定](sdk/07_ARENA_JA.md)
 - [模擬戦と装備の検証](docs/P6-validation.md)
 - [合同演習と装備・予算の検証](docs/P5-validation.md)
 - [装備の部品表と固定マップの作例](sdk/06_EQUIPMENT_JA.md)
-- [配布版の起動と操作](distribution/README_JA.md)
 - [追加マップ「双岬湾」の導入と見どころ](examples/TwinCape/README_JA.md)
 - [要件 T01〜T13 と各試験の対応](docs/acceptance.md)
 - [P4 の自由カメラ、画質別の実測、配布確認](docs/P4-validation.md)
@@ -23,9 +26,22 @@
 
 ## 最初に試すこと
 
-起動すると「統合作戦」で両陣営の計1,872ユニットが動き始めます。全体視点のまま Space で停止し、「交戦へ」を押してください。最初の交戦は25.2秒です。左右矢印で0.1秒ずつ進めたり戻したりできます。右ドラッグで見回し、WASD で移動し、Q / E で高度を変えます。G で地上、O で全景、F で選択中のユニットを追従します。
+1. 起動すると「統合作戦」で両陣営の計1,872体が動き始めます。「全体」のまま Space で停止し、「交戦へ」で交戦地点に移ります。
+2. 「地雷設置へ」「投擲へ」「発射へ」のいずれかを押すと、次の該当場面で止まります。X で0.25倍速を選び、Space で再生すると、投擲物の軌道やミサイルの追跡状態を確認できます。左右矢印で0.1秒ずつ進めたり戻したりできます。
+3. 右ドラッグで見回し、WASD で移動し、Q / E で高度を変えます。G で地上、O で全景に移ります。Tab で部隊一覧を開き、選択したユニットに F で追従します。「詳細」では搭載部品、残量、観測の受信時刻を確認できます。
 
-「初期編成」で各陣営の歩兵800人、車両80両、航空機40機、艦艇16隻の構成や装備を変更できます。予算は各陣営250,000点です。「記録」には保存先が表示されます。配布した `.pfop` をそこに置き、一覧を開き直すと、同じ試合を再生できます。
+「初期編成」で各陣営の歩兵800人、車両80両、航空機40機、艦艇16隻の構成や装備を変更できます。本体から子部品までの合計が各陣営の予算250,000点に収まるように編成します。試合を残すには、新しい編成を適用する前に「記録」→「現在の記録を保存」を押します。CLI で作成した `.pfop` は「記録」に表示される保存先に置き、一覧を開き直すと再生できます。
+
+## 初期配置と途中の方針をモデルに依頼する
+
+初期設定のままオフラインで遊べます。モデルを使う場合は次の画面から、陣営と役割ごとに OpenAI または Ollama を選びます。
+
+- **統合作戦**では「全体」→「LLM」を開きます。現在の編成で新しい試合を準備します。「方針」で採用結果と問い合わせ履歴を確認できます。
+- **広域マップ**では「メニュー」→「広域マップ」→「試合設定」→「LLM 接続　OpenAI / Ollama」を開きます。
+
+OpenAI を選ぶと自陣営に許されたゲーム情報が外部に送られ、プレイヤーが設定した API キーの所有者に利用料が発生する場合があります。世界全体の状態や敵の座標はモデルに渡しません。再生と照合には記録した判断を使い、再問い合わせは行いません。キーの設定、送信回数の制限、失敗時の動作と CLI 例は [接続ガイド](distribution/LLM_JA.md) をご覧ください。
+
+新規の統合作戦は `operation-v2` です。P7 の `.pfop` と編成 JSON も読み込めます。`ruleset` を省略した編成は互換性のため `operation-v1` になります。P7 の標準編成を作るには `operation generate --ruleset operation-v1 --out legacy.json` を使います。統合作戦の LLM 設定と物体の追従には v2 が必要です。
 
 ## 以前のシナリオを試す
 
@@ -68,7 +84,26 @@ godot --headless --path client/Parallax.Godot --build-solutions --quit
 godot --path client/Parallax.Godot
 ```
 
-初回に NuGet のパッケージを復元します。PowerShell の場合は `$env:PF_LARGE_MOD_TESTS = "1"` をテスト前に指定してください。画面を使う検査は Linux のグラフィカルセッションで実行します。各出力名は新しいものにしてください。
+初回に NuGet のパッケージを復元します。PowerShell の場合は `$env:PF_LARGE_MOD_TESTS = "1"` をテスト前に指定してください。各出力名は新しいものにしてください。
+
+### 統合作戦とモデル連携の試験
+
+上記の Release ビルド後に実行します。編成検査には Python の `jsonschema` 4.18 以降を使用します。連携試験はローカルの模擬サーバーで広域マップと統合作戦の配置、方針、記録と再生を確認します。実サービスの API キーやモデルは不要です。
+
+```bash
+cli=src/Parallax.Cli/bin/Release/net10.0/Parallax.Cli
+python3 sdk/check_operation.py --cli "$cli"
+python3 tools/check-planners.py --cli "$cli" --out artifacts/first-planners
+"$cli" operation generate --out artifacts/first-operation.json
+"$cli" operation run --scenario artifacts/first-operation.json --phase-a openai --phase-seconds 1 --max-calls 0 --until 310 --out artifacts/first-operation.pfop
+"$cli" operation replay artifacts/first-operation.pfop --verify
+```
+
+この例では `--max-calls 0` で送信を禁止します。開始1秒後に `result.plans` の選択が `keep` となり、`calls` は0のままです。再生結果の `verified` が `true` であることを確認してください。
+
+### 画面の試験
+
+Linux のグラフィカルセッションで実行します。
 
 ```bash
 godot --path client/Parallax.Godot --resolution 1280x800 -- --operation "$PWD/artifacts/first-operation" checks
@@ -89,11 +124,11 @@ tools/field-flight.sh artifacts/first-islands
 [公式の .NET 用エクスポートテンプレート](https://godotengine.org/download/archive/4.8-stable/) をエディターと同じ版で用意します。Linux x64 から両プラットフォーム用の自己完結版を作成し、展開して確認できます。
 
 ```bash
-python3 tools/package.py --stage P7 --out artifacts/dist
-python3 tools/check-package.py --stage P7 --out artifacts/dist
+python3 tools/package.py --stage P8 --out artifacts/dist
+python3 tools/check-package.py --stage P8 --out artifacts/dist
 ```
 
-Windows 版では PE 形式、アーキテクチャ、依存物、同梱データ、ZIP の整合性を検査します。Linux 版ではシステムの .NET SDK に依存せずにゲームを起動し、配布 CLI で受入試験を実行します。Windows 上での画面確認はこのスクリプトに含まれません。Wine での配布物間の検証、地形条件を変えた試合と画質別の計測は、[観戦版の検証記録](docs/P4-validation.md) に手順があります。
+`artifacts/dist` に `ParallaxFront-P8-linux-x64.zip`、`ParallaxFront-P8-win-x64.zip`、`SHA256SUMS` を出力します。Windows 版では PE 形式、アーキテクチャ、依存物、同梱データ、ZIP の整合性を検査します。Linux 版ではシステムの .NET SDK に依存せずにゲームを起動し、配布 CLI で v2 の記録、送信回数0での方針維持、P7 の再現性などを検証します。Windows 上での実行確認と P8 の性能評価はこの検査に含まれません。
 
 ## コードの配置
 
@@ -101,7 +136,7 @@ Windows 版では PE 形式、アーキテクチャ、依存物、同梱デー�
 |---|---|
 | src/Parallax.Core | 整数 tick の更新、個体の判断、観戦用の情報の選別 |
 | src/Parallax.App | 配置・シナリオの検証、試合の進行と再生 |
-| src/Parallax.Adapters | JSON、データ MOD、記録、ファイルの照合 |
+| src/Parallax.Adapters | JSON、データ MOD、記録と照合、OpenAI と Ollama への接続 |
 | src/Parallax.Cli | 画面なしの検証と実行 |
 | client/Parallax.Godot | 3D、カメラ、入力、HUD |
 | tests/Parallax.Tests | ゲームエンジンに依存しない自動試験 |

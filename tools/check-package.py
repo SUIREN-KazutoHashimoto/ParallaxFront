@@ -17,6 +17,8 @@ from zipfile import BadZipFile, ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 HANDOFF = ROOT / "handoff"
+# Deliberately invalid, never a usable credential. Do not inherit the user's key or OS session.
+KEY_CANARY = "package check private marker 7248"
 
 
 def require(condition, message):
@@ -125,6 +127,7 @@ def verify_files(app, rid):
 
     compare(ROOT / "LICENSE", app / "LICENSE")
     compare(ROOT / "distribution/README_JA.md", app / "README_JA.md")
+    compare(ROOT / "distribution/LLM_JA.md", app / "LLM_JA.md")
     for relative in files(ROOT / "distribution/LICENSES"):
         compare(ROOT / "distribution/LICENSES" / relative, app / "LICENSES" / relative)
     compare(HANDOFF / "03_MOD_SDK_v1.md", app / "sdk/03_MOD_SDK_v1.md")
@@ -158,54 +161,90 @@ def verify_files(app, rid):
     return {"fileCount": len(actual), "runtime": version, "architecture": "x86_64"}
 
 
-def smoke_operation(run, cli, home):
+def smoke_operation(run, cli, home, version, *, legacy=False):
     """Exercise the catalog, formation, recording and replay using only the published CLI."""
-    def invoke(name, *args):
-        return json.loads(run("operation-" + name, cli, "operation", name, *args))
+    prefix = "operation-v1-" if legacy else "operation-"
+    ruleset = f"operation-v{version}"
+    selection = ("--ruleset", ruleset) if legacy else ()
 
-    catalog = invoke("catalog")
+    def invoke(name, *args):
+        return json.loads(run(prefix + name, cli, "operation", name, *args))
+
+    catalog = invoke("catalog", *selection)
     families = Counter(item["family"] for item in catalog["parts"])
-    require(catalog["ruleset"] == "operation-v1" and len(catalog["bodies"]) >= 21
+    require(catalog["ruleset"] == ruleset and len(catalog["bodies"]) >= 21
             and len(families) >= 50 and min(families.values()) >= 5, "Operation catalog incomplete")
-    scenario = home / "standard.json"
-    match = home / "standard.pfop"
-    initial = invoke("generate", "--out", scenario)["formation"]
+    scenario = home / (prefix + "standard.json")
+    match = home / (prefix + "standard.pfop")
+    initial = invoke("generate", *selection, "--out", scenario)["formation"]
     validated = invoke("validate", scenario)
-    require(initial == validated and initial["valid"] and initial["units"] == 1872
+    require(initial == validated and initial["ruleset"] == ruleset and initial["valid"] and initial["units"] == 1872
             and initial["budget"] == 250000 and len(initial["teams"]) == 2, "Operation formation mismatch")
     for team in initial["teams"]:
         counts = {row["kind"]: row["count"] for row in team["breakdown"]}
         require(team["units"] == 936 and counts.get("Infantry") == 800 and team["cost"] <= 200000
                 and team["remaining"] == initial["budget"] - team["cost"], "Operation budget or units mismatch")
-    result = invoke("run", "--scenario", scenario, "--until", "120", "--out", match)["result"]
+    # Check the zero-request fallback without using a live API. Step across the first v2 checkpoint.
+    tick = 310 if version == 2 else 120
+    limits = ("--phase-a", "openai", "--phase-seconds", "1", "--max-calls", "0") if version == 2 else ()
+    output = invoke("run", "--scenario", scenario, "--until", str(tick), *limits, "--out", match)
+    result = output["result"]
+    if version == 2:
+        require(output["calls"] == 0 and len(output["usage"]) == 1 and not output["usage"][0]["sent"],
+                "The zero-call limit did not prevent a model request")
+        plans = result["plans"]
+        require(len(plans) == 1 and plans[0]["provider"] == "openai" and plans[0]["reason"] == "limit"
+                and plans[0]["choice"] == "keep" and plans[0]["tick"] == 10,
+                "Incorrect model fallback in operation-v2")
+    if legacy:
+        require(result["digest"] == "71fd486ec9f24cbcff0230bbe10b361b33d48c2322d8e7efda9cc00538683007",
+                "The P7 standard game changed at tick 120")
+    with ZipFile(match) as record:
+        header = json.loads(record.read("match.json"))
+        require(header["format"] == version and header["ruleset"] == ruleset, "Recording version mismatch")
+        if version == 2:
+            decisions = json.loads(record.read("directives.json"))
+            require(decisions == {"plans": result["plans"], "directives": result["directives"]},
+                    "Recorded choices differ from the operation result")
+            blocks = [json.loads(record.read(f"events/{start:05d}.json")) for start in range(0, tick + 1, 300)]
+            objects = Counter(obj["kind"] for block in blocks for obj in block["objects"])
+            require(sum(len(block["events"]) for block in blocks) == header["eventCount"] == result["events"]
+                    and sum(objects.values()) == result["objectEvents"] and objects == result["objectHistory"],
+                    "Operation event counts differ from the recording")
+        for name in record.namelist():
+            require(KEY_CANARY.encode() not in record.read(name), "Credential marker in recording")
     replay = invoke("replay", match, "--verify")
-    require(replay["verified"] and replay["result"] == result and result["tick"] == 120
-            and result["units"] == 1872, "Operation replay mismatch")
-    return {"operation": {"families": len(families), "parts": len(catalog["parts"]),
-                          "bodies": len(catalog["bodies"]), "units": initial["units"],
-                          "costs": [team["cost"] for team in initial["teams"]],
-                          "replayedTick": result["tick"], "digest": result["digest"]}}
+    require(replay["verified"] and replay["result"] == result and result["tick"] == tick
+            and result["ruleset"] == ruleset and result["units"] == 1872, "Operation replay mismatch")
+    return {"ruleset": ruleset, "families": len(families), "parts": len(catalog["parts"]),
+            "bodies": len(catalog["bodies"]), "units": initial["units"],
+            "costs": [team["cost"] for team in initial["teams"]],
+            "modelCalls": output.get("calls", 0), "replayedTick": result["tick"], "digest": result["digest"]}
 
 
-def smoke_linux(app, logs, operation):
+def smoke_linux(app, logs, milestone):
     original = {p: digest(app / p) for p in files(app)}
     home = app.parent / "home"
     home.mkdir()
     env = {"HOME": str(home), "PATH": str(home / "empty"), "LANG": "C.UTF-8",
            "XDG_DATA_HOME": str(home / "data"), "XDG_CACHE_HOME": str(home / "cache"),
-           "XDG_CONFIG_HOME": str(home / "config"), "DOTNET_MULTILEVEL_LOOKUP": "0"}
+           "XDG_CONFIG_HOME": str(home / "config"), "DOTNET_MULTILEVEL_LOOKUP": "0",
+           "OPENAI_API_KEY": KEY_CANARY}
 
     def run(name, *args):
         log = logs / (name + ".log")
         with log.open("xb") as output:
             result = subprocess.run(args, cwd=home, env=env, stdout=output, stderr=subprocess.STDOUT, timeout=180)
         require(result.returncode == 0, f"{name} failed. See {log}")
-        return log.read_text(encoding="utf-8")
+        text = log.read_text(encoding="utf-8")
+        require(KEY_CANARY not in text, f"Credential marker in {name} output")
+        return text
 
     game = (app / "ParallaxFront.x86_64", "--headless", "--audio-driver", "Dummy", "--quit-after", "4")
     startup = run("game", *game)
-    if operation:
-        require("operation-v1" in startup and "ERROR:" not in startup and "Startup failed" not in startup,
+    version = 2 if milestone >= 8 else 1
+    if milestone >= 7:
+        require(f"operation-v{version}" in startup and "ERROR:" not in startup and "Startup failed" not in startup,
                 "Operation startup failed. See game.log")
         require("ObjectDB instances were leaked" not in startup, "Resources leaked at startup. See game.log")
         startup += "\n" + run("game-legacy", *game, "--", "--legacy")
@@ -213,7 +252,11 @@ def smoke_linux(app, logs, operation):
     require(build and "Startup failed" not in startup and "ERROR:" not in startup,
             "Startup check failed. See game.log")
     cli = app / "cli/Parallax.Cli"
-    additional = smoke_operation(run, cli, home) if operation else {}
+    additional = {}
+    if milestone >= 7:
+        additional["operation"] = smoke_operation(run, cli, home, version)
+    if milestone >= 8:
+        additional["legacyOperation"] = smoke_operation(run, cli, home, 1, legacy=True)
     acceptance = logs / "accept-p0"
     run("cli", sys.executable, "-B", ROOT / "tools/accept-p0.py", "--cli", cli, "--out", acceptance)
     report = json.loads((acceptance / "report.json").read_bytes())
@@ -294,7 +337,7 @@ def check(out, stage, logs, report):
             details = verify_files(app, rid)
             report[rid] = dict(details, sha256=checksum)
             if rid == "linux-x64":
-                report[rid].update(smoke_linux(app, logs, int(stage.split("-")[0][1:]) >= 7))
+                report[rid].update(smoke_linux(app, logs, int(stage.split("-")[0][1:])))
             else:
                 report[rid]["execution"] = "not run (static inspection only)"
     require(report["linux-x64"]["runtime"] == report["win-x64"]["runtime"], "Platform runtime mismatch")
@@ -304,7 +347,7 @@ def check(out, stage, logs, report):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, required=True, help="Directory produced by package.py")
-    parser.add_argument("--stage", default="P7")
+    parser.add_argument("--stage", default="P8")
     parser.add_argument("--evidence", type=Path, help="New evidence directory. Defaults to OUT/logs/check")
     args = parser.parse_args()
     if not args.out.is_dir() or not re.fullmatch(r"P[0-9]+(?:-r[1-9][0-9]*)?", args.stage):

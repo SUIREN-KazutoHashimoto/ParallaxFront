@@ -16,6 +16,8 @@ internal partial class OperationStage
     private Glide? glide;
     private float progress;
 
+    public int FollowingObject { get; private set; } = -1;
+    private bool Tracking => Following >= 0 || FollowingObject >= 0;
     public bool Skimming { get; private set; }
     public float Altitude => Camera.Position.Y - Surface(Camera.Position);
 
@@ -45,6 +47,8 @@ internal partial class OperationStage
         var up = Mathf.Abs(aim.Y) > .99999f ? Vector3.Forward : Vector3.Up;
         Camera.Transform = new Transform3D(Basis.LookingAt(aim, up), eye);
         Camera.Near = Mathf.Clamp((eye.Y - Surface(eye)) * .015f, .15f, 6);
+        if (FollowingObject >= 0)
+            Camera.Near = Math.Clamp(Math.Min(Camera.Near, .08f * range), .03f, .24f);
         dirty = true;
     }
 
@@ -52,7 +56,7 @@ internal partial class OperationStage
     {
         glide = null;
         velocity = default;
-        Following = -1;
+        Following = FollowingObject = -1;
         subject = null;
         Skimming = false;
         ReadAngles();
@@ -84,6 +88,49 @@ internal partial class OperationStage
     {
         if (indices.ContainsKey(index)) Track(index, false);
         else DetachSubject();
+    }
+
+    public Vector3 ObjectPosition(int id) =>
+        objects.TryGet(id, Blend, out var point, out _, out _) ? point : Vector3.Zero;
+
+    public bool FollowObject(int objectId)
+    {
+        if (objectId < 0)
+        {
+            if (FollowingObject >= 0) DetachSubject();
+            return false;
+        }
+        if (!objects.TryGet(objectId, Blend, out var p, out var v, out var shape)) return false;
+        DetachSubject();
+        FollowingObject = objectId;
+        (range, minRange, pitch) = shape switch
+        {
+            PropShape.Missile => (6.2f, 2.2f, -.21f),
+            PropShape.Rocket => (3.8f, 1.2f, -.23f),
+            PropShape.Mine => (1.12f, .42f, -.62f),
+            PropShape.Grenade or PropShape.Smoke or PropShape.Flare => (1.45f, .43f, -.29f),
+            _ => (1.9f, .48f, -.19f)
+        };
+        // A short flight must be visible from its very first frame. Start on the
+        // arriving subject immediately and keep a level horizon throughout its motion.
+        if (v.X*v.X + v.Z*v.Z > .01f) yaw = MathF.Atan2(v.X, -v.Z) + .82f;
+        // On the release frame the wing can sit between a trailing camera and the store.
+        // Look in from outside the aircraft using only this spectator's visible projection.
+        if (shape == PropShape.Missile && current != null)
+        {
+            var item = Array.Find(current.Objects, o => o.Id == objectId);
+            if (item.Id == objectId && item.SpawnTick == current.Tick &&
+                indices.TryGetValue(item.Actor, out int owner) &&
+                Catalog.Bodies[(int)current.Units[owner].Entry.Kind].Domain == Domain.Air)
+            {
+                Vector3 inward = PointAt(owner) - p;
+                yaw = Mathf.Atan2(inward.X, -inward.Z);
+                pitch = .35f;
+            }
+        }
+        AimAtSubject();
+        marker.QueueRedraw();
+        return true;
     }
 
     private void Track(int index, bool opening)
@@ -123,8 +170,16 @@ internal partial class OperationStage
 
     private void AimAtSubject()
     {
-        if (!indices.TryGetValue(Following, out int slot)) return;
-        var at = PointAt(slot) + Vector3.Up * lift;
+        Vector3 at;
+        if (FollowingObject >= 0)
+        {
+            if (!objects.TryGet(FollowingObject, Blend, out at, out _, out _)) return;
+        }
+        else
+        {
+            if (!indices.TryGetValue(Following, out int slot)) return;
+            at = PointAt(slot) + Vector3.Up * lift;
+        }
         var eye = at - Direction * range;
         // Clear hill crests between the lens and the subject. Raise the eye rather than
         // snapping the visible model or changing its recorded height in the projection.
@@ -133,7 +188,10 @@ internal partial class OperationStage
         {
             float f = i / (float)count;
             var sample = at.Lerp(eye, f);
-            float deficit = Surface(sample) + .45f - sample.Y;
+            // A ground prop sits below the camera floor. Taper the clearance at the
+            // subject, otherwise a close-up of a mine would force the eye overhead.
+            float floor = FollowingObject >= 0 ? .45f * f : .45f;
+            float deficit = Surface(sample) + floor - sample.Y;
             if (deficit > 0) eye.Y += deficit / f;
         }
         const float framing = 46;
@@ -157,7 +215,7 @@ internal partial class OperationStage
 
     private void Fly(Vector3 axis, float dt, float scale)
     {
-        if (Following >= 0) DetachSubject();
+        if (Tracking) DetachSubject();
         dt = Mathf.Min(dt, .2f);
         int steps = Mathf.Max(1, Mathf.CeilToInt(dt * 60));
         float step = dt / steps;
@@ -190,14 +248,14 @@ internal partial class OperationStage
         glide = null;
         float sensitivity = Camera.Fov * .000058f;
         yaw += delta.X * sensitivity;
-        pitch = Mathf.Clamp(pitch - delta.Y * sensitivity, -1.546f, Following >= 0 ? .04f : 1.546f);
-        if (Following >= 0) AimAtSubject();
+        pitch = Mathf.Clamp(pitch - delta.Y * sensitivity, -1.546f, FollowingObject >= 0 ? 1.45f : Tracking ? .04f : 1.546f);
+        if (Tracking) AimAtSubject();
         else Place(Camera.Position, Direction);
     }
 
     private void Zoom(float scale)
     {
-        if (Following >= 0)
+        if (Tracking)
         {
             glide = null;
             range = Mathf.Clamp(range / scale, minRange, 570);

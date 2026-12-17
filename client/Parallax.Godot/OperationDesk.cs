@@ -16,7 +16,8 @@ internal partial class OperationDesk : Control
     private Control? modal;
     private bool resume, playing, busy, seekEncounter, resumeEncounter;
     // -1 shows the global projection, 0 and 1 are team projections, 2 is the selected individual.
-    private int speed = 1, audience = -1, selected = -1, seekTo = -1;
+    private float speed = 1;
+    private int audience = -1, selected = -1, seekTo = -1;
     private ulong last;
     private double fraction;
     private double toastTime;
@@ -45,7 +46,7 @@ internal partial class OperationDesk : Control
         Stage.Picked += i => Select(i, false);
         hud = Add(this, new Control { MouseFilter = MouseFilterEnum.Ignore }, 0, 0, 1440, 900);
         BuildHud();
-        Start(new Operation(Formation.Standard()), true);
+        Start(new Operation(Formation.StandardV2()), true);
     }
 
     public void FitScreen(Rect2 bounds)
@@ -57,7 +58,8 @@ internal partial class OperationDesk : Control
 
     private void Start(Operation game, bool run)
     {
-        if (Game != null) Stage.Follow(-1);
+        StopPlanner();
+        if (Game != null) { StopObjectFollow(); Stage.Follow(-1); }
         Game = game;
         audience = selected = seekTo = -1;
         seekEncounter = false;
@@ -110,6 +112,7 @@ internal partial class OperationDesk : Control
     private void Audience(int next)
     {
         if (seekEncounter) Toggle();
+        StopObjectFollow();
         if (next == 2 && selected < 0)
         {
             if (view.Units.Length == 0) return;
@@ -141,7 +144,7 @@ internal partial class OperationDesk : Control
         Select(view.Units[(index + direction + view.Units.Length) % view.Units.Length].Index, true);
     }
 
-    private void ChangeSpeed(int value)
+    private void ChangeSpeed(float value)
     {
         speed = value;
         Stage.Rate = value;
@@ -152,13 +155,14 @@ internal partial class OperationDesk : Control
     private void Toggle()
     {
         if (seekTo >= 0) { seekEncounter = false; seekTo = -1; Present(); return; }
-        if (Game.Phase == Phase.End) Game.Seek(0);
+        if (Game.Phase == Phase.End) { StopObjectFollow(); Game.Seek(0); }
         Running = !Running;
     }
 
     private void Jump(int tick)
     {
         Running = false;
+        StopObjectFollow();
         seekEncounter = false;
         tick = Math.Clamp(tick, 0, Game.Scenario.Seconds * 10);
         seekTo = -1;
@@ -166,7 +170,11 @@ internal partial class OperationDesk : Control
         else if (tick > Game.Tick && Game.Phase != Phase.End)
         {
             if (tick - Game.Tick > 12) seekTo = tick;
-            else Game.RunTo(tick);
+            else
+            {
+                Game.RunTo(ClipAtDecision(tick));
+                if (Game.Tick < tick && DecisionDue) NotifyDecision();
+            }
         }
         Present();
     }
@@ -174,6 +182,7 @@ internal partial class OperationDesk : Control
     public override void _Process(double delta)
     {
         if (Game == null || !IsVisibleInTree()) return;
+        if (request != null) { PollPlan(); return; }
         if (toast.Visible && (toastTime -= delta) <= 0) toast.Visible = false;
         if (editor != null || modal != null) return;
 
@@ -184,22 +193,23 @@ internal partial class OperationDesk : Control
             // Scrubbing thousands of actors stays cancellable, even on software rendering.
             do
             {
-                Game.RunTo(Math.Min(seekTo, Game.Tick + 20));
-                if (seekEncounter && Game.View().Events.FirstOrDefault(e => e.Kind == "impact") is { } hit)
+                int from = Game.Tick;
+                Game.RunTo(ClipAtDecision(Math.Min(seekTo, Game.Tick + 20)));
+                if (seekEncounter && FindEvent(from)) return;
+                if (DecisionDue)
                 {
+                    // Scrubbing cannot authorize an external call. Stop at the scheduled boundary.
                     seekEncounter = false;
                     seekTo = -1;
-                    // Start just before contact to allow the tracking camera to settle.
-                    Game.Seek(resumeEncounter ? Math.Max(previous, hit.Tick - speed * 10) : hit.Tick);
-                    Running = resumeEncounter;
-                    Select(hit.Actor, true);
+                    Present();
+                    NotifyDecision();
                     return;
                 }
             }
             while (Game.Tick < seekTo && Game.Phase != Phase.End && Time.GetTicksUsec() - now < 24000);
             if (Game.Tick >= seekTo || Game.Phase == Phase.End)
             {
-                if (seekEncounter) Notify("試合終了までに新しい交戦はありませんでした。");
+                if (seekEncounter) Notify($"試合終了までに新しい{EventLabel}はありませんでした。");
                 seekEncounter = false;
                 seekTo = -1;
             }
@@ -207,12 +217,13 @@ internal partial class OperationDesk : Control
         }
         else if (playing)
         {
+            if (DecisionDue) { Decide(); return; }
             fraction += Math.Min(1.0, (now - last) / 1_000_000d) * 10 * speed;
             last = now;
             int ticks = (int)fraction;
             fraction -= ticks;
             Stage.TickFraction = (float)fraction;
-            if (ticks > 0) Game.RunTo(Math.Min(Game.Scenario.Seconds * 10, Game.Tick + ticks));
+            if (ticks > 0) Game.RunTo(ClipAtDecision(Math.Min(Game.Scenario.Seconds * 10, Game.Tick + ticks)));
             if (previous != Game.Tick) Present();
         }
         if (hud.Visible) CameraLabel();
@@ -223,7 +234,11 @@ internal partial class OperationDesk : Control
         if (editor != null || input is not InputEventKey { Pressed: true, Echo: false } k) return;
         if (modal != null)
         {
-            if (k.Keycode == Key.Escape && !busy) CloseModal();
+            if (k.Keycode == Key.Escape)
+            {
+                if (request != null) CancelRequest();
+                else if (!busy) CloseModal();
+            }
             GetViewport().SetInputAsHandled();
             return;
         }
@@ -233,6 +248,9 @@ internal partial class OperationDesk : Control
             case Key.Left: Jump(Game.Tick - 1); break;
             case Key.Right: Jump(Game.Tick + 1); break;
             case Key.Home: Jump(0); break;
+            case Key.Z: ChangeSpeed(.1f); break;
+            case Key.X: ChangeSpeed(.25f); break;
+            case Key.C: ChangeSpeed(.5f); break;
             case Key.Key1: ChangeSpeed(1); break;
             case Key.Key2: ChangeSpeed(2); break;
             case Key.Key4: ChangeSpeed(4); break;

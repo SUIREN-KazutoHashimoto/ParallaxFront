@@ -7,8 +7,7 @@ namespace Parallax.Client;
 /// operations map consists of 256 × 256 cells. Outside it the mesh opens into a coarse skyline.</summary>
 internal sealed class OpLandscape
 {
-    private const int Edge = 256, Pitch = 16, Coast = 2560;
-    private static readonly float[,] Surface = Bake();
+    private const int Edge = Terrain.Edge, Pitch = Terrain.Pitch, Coast = Formation.Coast;
     private readonly ShaderMaterial water, ground;
     private readonly WorldEnvironment sky;
     private readonly GroundCover grass;
@@ -16,42 +15,7 @@ internal sealed class OpLandscape
     private readonly Node3D wreck = new() { Name = "FallenSpan", Visible = false };
     private readonly List<ShaderMaterial> wind = [];
 
-    private static float[,] Bake()
-    {
-        var a = new float[Edge + 1, Edge + 1];
-        using var noise = new FastNoiseLite
-        {
-            Seed = 153, Frequency = .0021f, FractalOctaves = 4, FractalGain = .43f,
-            NoiseType = FastNoiseLite.NoiseTypeEnum.SimplexSmooth
-        };
-        for (int i = 0; i <= Edge; i++)
-        for (int j = 0; j <= Edge; j++)
-        {
-            int x = i * Pitch, z = j * Pitch;
-            float hills = noise.GetNoise2D(x, z);
-            float rim = Mathf.SmoothStep(0, 760, Math.Max(1660 - z, Math.Abs(x - 2048) - 1344));
-            float plain = 13f + 10f * hills + 2.5f * Mathf.Sin(z * .014f + .002f * x);
-            // An almost level concrete apron for the gantry and the coast road to either side.
-            float dist = new Vector2(x - 2048, z - 2048).Length();
-            plain = Mathf.Lerp(14, plain, Mathf.SmoothStep(51, 220, dist));
-            float ridge = 17f + 48f * (1 - Mathf.Abs(noise.GetNoise2D(x * .82f, z * .82f)));
-            float inland = plain + ridge * rim;
-            float beach = Mathf.Clamp((Coast - z) * (.072f + .032f * hills), -38, 9);
-            a[i, j] = Mathf.Lerp(beach, inland, Mathf.SmoothStep(56, 222, Coast - z));
-        }
-        return a;
-    }
-
-    public static float Height(float x, float z)
-    {
-        if (z >= Coast) return 0;
-        float fx = Math.Clamp(x / Pitch, 0, Edge), fz = Math.Clamp(z / Pitch, 0, Edge);
-        int i = Math.Min((int)fx, Edge - 1), j = Math.Min((int)fz, Edge - 1);
-        float u = fx - i, v = fz - j;
-        // The SW-to-NE diagonal is the same diagonal used by Tile.
-        float corner = u > v ? Surface[i + 1, j] : Surface[i, j + 1];
-        return Surface[i, j] * (1 - Math.Max(u, v)) + corner * Math.Abs(u - v) + Surface[i + 1, j + 1] * Math.Min(u, v);
-    }
+    public static float Height(float x, float z) => Terrain.Height(x, z);
 
     public OpLandscape(Node3D world)
     {
@@ -109,7 +73,7 @@ internal sealed class OpLandscape
         water.SetShaderParameter("temperate", true);
         using var coast = Image.CreateEmpty(Edge + 1, Edge + 1, false, Image.Format.Rf);
         for (int x = 0; x <= Edge; x++)
-        for (int z = 0; z <= Edge; z++) coast.SetPixel(x, z, new Color(Surface[x, z], 0, 0));
+        for (int z = 0; z <= Edge; z++) coast.SetPixel(x, z, new Color(Terrain.Sample(x, z), 0, 0));
         water.SetShaderParameter("coast", ImageTexture.CreateFromImage(coast));
         float inv = 1f / (Pitch * (Edge + 1));
         water.SetShaderParameter("coast_uv", new Vector3(inv, inv, Pitch * .5f));
@@ -165,7 +129,7 @@ internal sealed class OpLandscape
         for (int j = 0; j < n; j++)
         {
             int a = Math.Clamp(i - border, 0, Edge), b = Math.Clamp(j - border, 0, Edge);
-            float local = Surface[a, b];
+            float local = Terrain.Sample(a, b);
             if (i == a + border && j == b + border)
             {
                 height[i, j] = local;

@@ -205,4 +205,66 @@ internal static partial class VehicleModels
                 (r, i) => i is 1 or 10 ? Ink : r switch { 0 or 4 => Coal, 2 => Pearl, 3 => team, _ => Steel });
         }
     }
+
+    // All nozzles on a given airframe share one draw. The aft edge of the
+    // collar is the origin, so stretching the plume cannot move the hot ring.
+    private static readonly ConditionalWeakTable<Mesh, Mesh> NozzleMeshes = new();
+
+    internal static Node3D? AddJetGlow(Node3D model, Kind kind)
+    {
+        if (kind is not (Kind.Jet or Kind.Delta or Kind.Sweep)) return null;
+        var hull = model.GetNode<MeshInstance3D>("Body").Mesh;
+        var exhaust = new MeshInstance3D
+        {
+            Name = "JetGlow", Visible = false,
+            Position = new(hull.GetAabb().Position.X - .004f, -.065f, 0),
+            Mesh = NozzleMeshes.GetValue(hull, _ => NozzleGlow(kind == Kind.Jet)),
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+            MaterialOverride = new StandardMaterial3D
+            {
+                Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+                BlendMode = BaseMaterial3D.BlendModeEnum.Add,
+                ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+                DepthDrawMode = BaseMaterial3D.DepthDrawModeEnum.Disabled,
+                VertexColorUseAsAlbedo = true
+            }
+        };
+        model.AddChild(exhaust);
+        return exhaust;
+    }
+
+    private static Mesh NozzleGlow(bool single)
+    {
+        Parts glow = new();
+        void Outlet(float z, float radius)
+        {
+            Vector3 Point(int i, float r, float x = 0) => new Vector3(x, 0, z)
+                + Vector3.Up.Rotated(Vector3.Right, Mathf.Tau * i / 20) * (r * radius);
+            for (int i = 0; i < 20; i++)
+            {
+                glow.Quad(i % 2 == 0 ? Amber : new("d86529"), Point(i,.27f), Point(i,.52f),
+                    Point(i+1,.52f), Point(i+1,.27f), Vector3.Left);
+                glow.Quad(new("da742756"), Point(i,.52f), Point(i,.62f),
+                    Point(i+1,.62f), Point(i+1,.52f), Vector3.Left);
+            }
+            Vector3[] Ring(float x, float r) => Enumerable.Range(0, 20).Select(i => Point(i,r,x)).ToArray();
+            glow.Loft([Ring(0,.48f), Ring(-.102f,.395f), Ring(-.247f,.32f), Ring(-.464f,.11f)],
+                (r, _) => r switch { 0 => new("fbb77b38"), 1 => new("acbeed20"), _ => new("879fd10b") });
+        }
+        if (single) Outlet(0, .49f);
+        else foreach (int side in Sides) Outlet(.55f * side, .43f);
+        return glow.Mesh();
+    }
+
+    internal static void PoseJetGlow(Node3D? exhaust, float drive, float clock, bool wreck)
+    {
+        if (exhaust is not MeshInstance3D glow) return;
+        glow.Visible = !wreck && drive > .045f;
+        if (!glow.Visible) return;
+        float power = Mathf.Clamp(drive, 0, 1);
+        float pulse = .962f + .038f * Mathf.Sin(clock * 17.8f);
+        glow.Scale = new(.12f + .88f * power * power * pulse, 1, 1);
+        if (glow.MaterialOverride is StandardMaterial3D material)
+            material.AlbedoColor = new(1, 1, 1, power * pulse);
+    }
 }

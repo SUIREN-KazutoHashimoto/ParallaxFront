@@ -35,9 +35,24 @@ public struct Unit
     internal float PickupX, PickupZ;
 }
 public record Incident(int Tick, string Kind, int Actor, int Other = -1, int Count = 0);
-public readonly record struct VisibleUnit(int Index, Entry Entry, Unit State);
+public readonly record struct VisibleUnit(int Index, Entry Entry, Unit State)
+{
+    public ComponentState[] Components { get; init; } = [];
+}
 public record OpView(int Tick, Phase Phase, int Hold, int Winner, int Home, int Alive, VisibleUnit[] Units, Incident[] Events)
 {
+    public bool V2 { get; init; }
+    public WorldObject[] Objects { get; init; } = [];
+    public ObjectEvent[] ObjectEvents { get; init; } = [];
     public bool Demolished { get; init; }
 }
 public record Directive(int Tick, int Team, bool Support);
+
+// v2 projection. Y is always absolute on world objects. Ids never identify a hidden target.
+public readonly record struct WorldObject(int Id, int Actor, string MountId, string Family,
+    int SpawnTick, float X, float Y, float Z, float Vx, float Vy, float Vz, string State, int Received);
+public readonly record struct ObjectEvent(int Tick, string Kind, int ObjectId, int Actor,
+    string MountId, string Family, float X, float Y, float Z);
+public readonly record struct ComponentState(string MountId, int Remaining, int Total, bool Damaged, int Received);
+public sealed record PlannerEntry(int Tick, int Team, string Purpose, string Provider, string ModelId,
+    string Reason, string Choice, int InputTokens, int OutputTokens);

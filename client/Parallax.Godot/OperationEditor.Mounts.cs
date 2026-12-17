@@ -136,7 +136,7 @@ internal partial class OperationEditor
         int serial = 1;
         while (slots.Any(m => m.Mount.Id == $"m{serial}")) serial++;
         int row = 0;
-        int before = Catalog.Evaluate(Current.Kind, Current.Gear).Cost;
+        int before = ProfileOf(Current.Kind, Current.Gear).Cost;
         int budgetLeft = draft.Budget - Formation.Cost(draft, Current.Team);
         foreach (var part in Catalog.Parts.Where(x => x.Family == family))
         {
@@ -152,10 +152,10 @@ internal partial class OperationEditor
             string hint;
             try
             {
-                var stats = Catalog.Evaluate(Current.Kind, changed);
+                var stats = ProfileOf(Current.Kind, changed);
                 delta = stats.Cost - before;
                 hint = delta > budgetLeft ? "予算を超過します。" :
-                    $"交換後の合計 {stats.Cost:N0} pt    重量 {stats.Weight} / {stats.Capacity}    通知遅延 {stats.Delay} tick";
+                    $"交換後の合計 {stats.Cost:N0} pt    重量 {stats.Weight} / {stats.Capacity}    残弾 {stats.Ammo}    通知遅延 {stats.Delay} tick";
             }
             catch (ArgumentException)
             {

@@ -88,6 +88,10 @@ public sealed partial class FieldSession
         child.recorded = plan;
         try { child.Finish(); }
         finally { child.recorded = null; }
+        // Retain metadata only for decisions inherited by this branch.
+        foreach (var call in modelCalls)
+            if (call.Purpose == "placement" || call.Tick < child.Tick && !child.changes.ContainsKey((call.Tick, call.TeamId)))
+                child.RecordModelCall(call);
         return child;
     }
 

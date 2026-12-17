@@ -1,9 +1,10 @@
-"""Validate the P7 scenario schema and published example, optionally against the CLI."""
+"""Validate P8 and P7 portable scenarios and both published examples, optionally against the CLI."""
 
 import argparse
 from collections import Counter, defaultdict
 from copy import deepcopy
 import json
+import os
 from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
@@ -31,6 +32,8 @@ def negative_cases(example):
     # The second field is false when only the product can check the error.
     for label, structural, location, value in (
         ("unknown field", True, ["unused"], 42),
+        ("provider in shared file", True, ["provider"], "openai"),
+        ("credential in shared file", True, ["apiKey"], "invalid placeholder"),
         ("invalid ruleset", True, ["ruleset"], "survey-v1"),
         ("invalid seed", True, ["seed"], -1),
         ("one side", True, ["roster", 1, "team"], 0),
@@ -43,7 +46,7 @@ def negative_cases(example):
         ("bad part", True, ["roster", 0, "gear", 0, "part"], "radio-6"),
         ("duplicate count", True, ["roster", 0, "gear", 0, "count"], 2),
         ("zero stack", True, ["roster", 0, "gear", 2, "count"], 0),
-        ("budget exceeded by one", False, ["budget"], 44),
+        ("budget exceeded by one", False, ["budget"], example["budget"] - 1),
         ("duplicate owner", False, ["roster", 1, "id"], "A1"),
         ("duplicate position", False, ["roster", 1, "x"], 1200),
         ("duplicate nested ID", False, ["roster", 0, "gear", 2, "id"], "chip"),
@@ -89,7 +92,13 @@ def verify_standard(standard, costs, bodies, parts):
         return (parts[mount["part"]]["price"] * mount["count"]
                 + sum(cost(child) for child in mount["children"]))
 
+    def families(mounts):
+        for item in mounts:
+            yield parts[item["part"]]["family"]
+            yield from families(item["children"])
+
     require(standard["budget"] == 250000 and len(standard["roster"]) == 1872, "Unexpected standard scale")
+    require(standard["ruleset"] == costs["ruleset"], "Inconsistent ruleset")
     for team in range(2):
         units = [unit for unit in standard["roster"] if unit["team"] == team]
         totals = Counter("Foot" if u["kind"] == "Infantry" else bodies[u["kind"]]["domain"] for u in units)
@@ -99,31 +108,49 @@ def verify_standard(standard, costs, bodies, parts):
         require(expected == reported["cost"] <= 200000, "Incorrect standard cost")
         require(reported["remaining"] == standard["budget"] - expected, "Incorrect remaining budget")
         require(reported["people"] == sum(bodies[u["kind"]]["crew"] for u in units), "Incorrect count")
+        if standard["ruleset"] == "operation-v2":
+            equipped = {family for u in units for family in families(u["gear"])}
+            require({"mine", "grenade", "aam"} <= equipped, "Missing P8 equipment")
+        else:
+            require(expected == 135412, "Changed P7 roster price")
 
 
 def compare(cli, folder, validator, sample, invalid):
+    env = {k: v for k, v in os.environ.items() if not k.upper().startswith("OPENAI_")}
+
     def run(*args, code=0):
-        proc = subprocess.run([cli, "operation", *args], capture_output=True, encoding="utf-8")
+        proc = subprocess.run([cli, "operation", *args], env=env, capture_output=True, encoding="utf-8", timeout=90)
         require(proc.returncode == code, f"{args}: exit {proc.returncode} (expected {code}) {proc.stderr}")
         return read(proc.stdout if code == 0 else proc.stderr)
 
-    catalog = run("catalog")
+    ruleset = sample["ruleset"]
+    selection = ("--ruleset", ruleset) if ruleset == "operation-v1" else ()
+    catalog = run("catalog", *selection)
+    require(catalog["ruleset"] == ruleset, "Wrong catalog ruleset")
     bodies, parts, family_count = verify_catalog(validator, catalog)
     path = folder / "standard.json"
-    run("generate", "--out", path)
+    run("generate", *selection, "--out", path)
     standard = read(path.read_text(encoding="utf-8"))
     validator.validate(standard)
+    require(standard["ruleset"] == ruleset, "Wrong generated ruleset")
     verify_standard(standard, run("validate", path), bodies, parts)
     path = folder / "sample.json"
-    for edited, price in ((deepcopy(sample), 45), (deepcopy(sample), 44)):
-        if price == 44:
+    if ruleset == "operation-v1":
+        implicit = {k: v for k, v in sample.items() if k != "ruleset"}
+        validator.validate(implicit)
+        path.write_text(json.dumps(implicit), encoding="utf-8")
+        require(run("validate", path)["ruleset"] == ruleset, "Missing ruleset must retain P7 behavior")
+    for discount in (0, 1):
+        edited = deepcopy(sample)
+        if discount:
             edited["roster"][0]["gear"][0]["children"][0]["part"] = "relay-1"
         path.write_text(json.dumps(edited), encoding="utf-8")
-        require([t["cost"] for t in run("cost", path)["teams"]] == [price, 29], "Example cost mismatch")
+        require([t["cost"] for t in run("cost", path)["teams"]] == [sample["budget"] - discount, 29],
+                "Example cost mismatch")
     for label, _, data in invalid:
         path.write_text(json.dumps(data), encoding="utf-8")
         require(run("validate", path, code=2)["code"] == "OPERATION", label)
-    print(f"CLI OK: {len(bodies)} bodies, {family_count} families, {len(parts)} parts, "
+    print(f"{ruleset} CLI OK: {len(bodies)} bodies, {family_count} families, {len(parts)} parts, "
           f"{len(standard['roster'])} units, 2 example budgets, {len(invalid)} rejected inputs")
 
 
@@ -134,16 +161,18 @@ def main():
     schema = read((SDK / "contracts/operation.scenario.schema.json").read_text(encoding="utf-8"))
     Draft202012Validator.check_schema(schema)
     validator = Draft202012Validator(schema)
-    example = (SDK / "08_OPERATION_JA.md").read_text(encoding="utf-8").split("```json\n", 1)[1].split("```", 1)[0]
-    sample = read(example)
-    validator.validate(sample)
-    invalid = list(negative_cases(sample))
-    for label, structural, data in invalid:
-        require(validator.is_valid(data) != structural, f"Unexpected schema result: {label}")
-    print(f"operation-v1 schema OK: SDK sample and {len(invalid)} boundary cases")
-    if args.cli:
-        with TemporaryDirectory(prefix="parallax-operation-") as path:
-            compare(args.cli.resolve(), Path(path), validator, sample, invalid)
+    for number, ruleset in (("08", "operation-v1"), ("09", "operation-v2")):
+        doc = (SDK / f"{number}_OPERATION_JA.md").read_text(encoding="utf-8")
+        sample = read(doc.split("```json\n", 1)[1].split("```", 1)[0])
+        require(sample["ruleset"] == ruleset, "Wrong example ruleset")
+        validator.validate(sample)
+        invalid = list(negative_cases(sample))
+        for label, structural, data in invalid:
+            require(validator.is_valid(data) != structural, f"Unexpected schema result: {label}")
+        print(f"{ruleset} schema OK: SDK sample and {len(invalid)} boundary cases")
+        if args.cli:
+            with TemporaryDirectory(prefix="parallax-operation-") as path:
+                compare(args.cli.resolve(), Path(path), validator, sample, invalid)
 
 
 if __name__ == "__main__":

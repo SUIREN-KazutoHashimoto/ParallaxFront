@@ -1,3 +1,4 @@
+using System.Globalization;
 using Godot;
 using Parallax.Core.Operations;
 using static Parallax.Client.Ui;
@@ -9,15 +10,17 @@ internal partial class OperationDesk
 {
     private static readonly Color Slate = new("0b1722ef"), Plate = new("162837"), Edge = new("314756");
     private static readonly Color Frost = new("f1f6f9"), Dim = new("afc3d3"), Sky = new("70e4ed"), Coral = new("ff9479"), Sand = new("f8cf7f");
-    private static readonly int[] Speeds = [1, 2, 4, 8];
+    private static readonly float[] Speeds = [.1f, .25f, .5f, 1, 2, 4, 8];
     private static readonly Color[] TeamColors = [Sky, Coral];
-    private readonly Button[] rates = new Button[4], tabs = new Button[4];
+    private readonly Button[] rates = new Button[Speeds.Length], tabs = new Button[4];
     private readonly Label[] strengths = new Label[2], fields = new Label[5];
     private readonly ColorRect[] meters = new ColorRect[2];
-    private Label phaseText = null!, objective = null!, clock = null!, cameraText = null!, incident = null!, message = null!;
+    private Label edition = null!, phaseText = null!, objective = null!, clock = null!, cameraText = null!, incident = null!, message = null!;
     private Panel inspector = null!, toast = null!, activity = null!, end = null!;
     private Label endTitle = null!, endReason = null!;
     private Button pause = null!, track = null!, sound = null!;
+    private Button settings = null!, edit = null!, policies = null!, records = null!;
+    private readonly Button[] events = new Button[3];
     private HSlider timeline = null!;
     private bool scrubbing;
 
@@ -57,7 +60,7 @@ internal partial class OperationDesk
         Rect(banner, 16, 16, 4, 40, Sky);
         Text(banner, "PARALLAX", 32, 9, 134, 32, 22, Frost, Bold);
         Text(banner, "FRONT", 169, 9, 90, 32, 22, Sky, Bold);
-        Text(banner, "統合作戦    /    OPERATION  07", 33, 39, 212, 23, 13, Dim, Bold);
+        edition = Text(banner, "", 33, 39, 212, 23, 13, Dim, Bold);
         Rect(banner, 264, 16, 1, 40, Edge);
         phaseText = Text(banner, "", 284, 9, 268, 30, 19, Frost, Bold);
         objective = Text(banner, "", 284, 39, 268, 24, 14, Sand);
@@ -71,25 +74,33 @@ internal partial class OperationDesk
             strengths[i].TooltipText = "行動可能なユニット / 表示中の総数";
             strengths[i].MouseFilter = MouseFilterEnum.Stop;
         }
-        KeyButton(banner, "初期編成", 964, 16, 108, 40, Edit, "編成や装備を変更して新しい試合を開始");
-        KeyButton(banner, "方針", 1080, 16, 82, 40, Policies, "次の時点から方針を変更");
-        KeyButton(banner, "記録", 1170, 16, 86, 40, Records, "試合の保存・再生");
-        KeyButton(banner, "メニュー", 1264, 16, 124, 40, () => leave(), "旧モードの選択に戻る   Esc");
+        edit = KeyButton(banner, "初期編成", 950, 16, 98, 40, Edit, "編成や装備を変更して新しい試合を開始");
+        settings = KeyButton(banner, "LLM", 1054, 16, 68, 40, ConfigurePlanner,
+            "全体視点で新規試合を設定   /   Ollama・OpenAI API");
+        policies = KeyButton(banner, "方針", 1128, 16, 74, 40, Policies, "作戦方針を変更・LLM の履歴を確認");
+        records = KeyButton(banner, "記録", 1208, 16, 76, 40, Records, "試合の保存・再生");
+        KeyButton(banner, "メニュー", 1290, 16, 102, 40, () => leave(), "旧モードの選択に戻る   Esc");
         var belt = Bar(hud, 18, 816, 1404, 66);
         pause = KeyButton(belt, "一時停止", 12, 12, 99, 42, Toggle, "再生 / 一時停止   Space", 16, true);
         KeyButton(belt, "‹", 119, 12, 42, 42, () => Jump(Game.Tick - 1), "0.1 秒戻る   ←", 23);
         KeyButton(belt, "›", 165, 12, 42, 42, () => Jump(Game.Tick + 1), "0.1 秒進む   →", 23);
+        int left = 219;
         for (int i = 0; i < Speeds.Length; i++)
         {
-            int multiplier = Speeds[i];
-            rates[i] = KeyButton(belt, $"×{multiplier}", 221 + 51 * i, 12, 47, 42, () => ChangeSpeed(multiplier));
+            float multiplier = Speeds[i];
+            int width = multiplier == .25f ? 64 : multiplier < 1 ? 54 : 44;
+            string label = multiplier.ToString("0.##", CultureInfo.InvariantCulture);
+            string hotkey = i switch { 0 => "Z", 1 => "X", 2 => "C", _ => label };
+            rates[i] = KeyButton(belt, "×" + label, left, 12, width, 42, () => ChangeSpeed(multiplier),
+                $"{label}倍速   {hotkey}", multiplier < 1 ? 14 : 15);
+            left += width + 4;
         }
-        clock = Text(belt, "", 432, 14, 183, 38, 16, Frost, Mono, Center);
+        clock = Text(belt, "", 603, 14, 181, 38, 16, Frost, Mono, Center);
         timeline = Add(belt, new HSlider { MinValue = 0, MaxValue = 9000, Step = 1,
-            Scrollable = false, FocusMode = FocusModeEnum.None, TooltipText = "ドラッグで時刻を指定" }, 623, 16, 426, 34);
+            Scrollable = false, FocusMode = FocusModeEnum.None, TooltipText = "ドラッグで時刻を指定" }, 792, 16, 263, 34);
         timeline.AddThemeStyleboxOverride("slider", Style(Edge, Edge, 3));
         timeline.AddThemeStyleboxOverride("grabber_area", Style(Sky, Sky, 3));
-        timeline.DragStarted += () => { scrubbing = true; seekEncounter = false; seekTo = -1; Running = false; };
+        timeline.DragStarted += () => { StopObjectFollow(); scrubbing = true; seekEncounter = false; seekTo = -1; Running = false; };
         timeline.DragEnded += _ => { scrubbing = false; Jump((int)timeline.Value); };
         timeline.ValueChanged += v => { if (scrubbing) SetClock((int)v); };
         string[] names = ["全体", "攻撃", "防衛", "個体"];
@@ -114,8 +125,12 @@ internal partial class OperationDesk
             sound.Text = Stage.Muted ? "消音中" : "音あり";
         }, "音声の切替", 14);
         var tips = Bar(hud, 492, 756, 456, 50);
-        Text(tips, "右ドラッグ  見回す   /   WASD  移動   /   Q・E  上下", 6, 6, 444, 38, 15, Dim, Bold, Center);
+        events[0] = KeyButton(tips, "地雷設置へ", 8, 7, 120, 36, () => SeekObject(0), "全体視点で次の地雷設置へ移動", 14);
+        events[1] = KeyButton(tips, "投擲へ", 134, 7, 96, 36, () => SeekObject(1), "全体視点で次の投擲物を追跡", 14);
+        events[2] = KeyButton(tips, "発射へ", 236, 7, 96, 36, () => SeekObject(2), "全体視点で次のミサイルを追跡", 14);
+        KeyButton(tips, "操作方法", 338, 7, 110, 36, Controls, "カメラ・再生・LLM の操作", 14);
 
+        BuildObjectPanel();
         inspector = Bar(hud, 18, 550, 328, 196);
         fields[0] = Text(inspector, "", 14, 7, 257, 36, 18, Sky, Bold);
         KeyButton(inspector, "×", 282, 7, 36, 31, () => Select(-1, false), "選択を解除", 18);
@@ -138,9 +153,11 @@ internal partial class OperationDesk
 
     private void CameraLabel()
     {
+        RefreshObjectPanel();
         int following = Stage.Following;
         string subject = following >= 0 && following == selected ? "追従" : "自由カメラ";
-        if (Stage.Skimming) subject = "地上視点";
+        if (Stage.FollowingObject >= 0) subject = "物体追従";
+        else if (Stage.Skimming) subject = "地上視点";
         cameraText.Text = $"{subject}     地上高  {Stage.Altitude:0.0} m     /     {view.Units.Length:N0} 体";
         if (inspector.Visible) track.Text = following == selected ? "追従を解除" : "追従";
     }
@@ -161,6 +178,14 @@ internal partial class OperationDesk
 
     private void RefreshHud()
     {
+        bool modern = view.V2;
+        int nextDecision = audience == -1 ? ClipAtDecision(int.MaxValue) : int.MaxValue;
+        edition.Text = nextDecision == int.MaxValue ? "統合作戦    /    OPERATION  " + (modern ? "08" : "07") :
+            $"統合作戦 08   /   次回判断 {Elapsed(nextDecision)}";
+        records.Disabled = edit.Disabled = audience != -1;
+        settings.Disabled = !modern || audience != -1;
+        policies.Disabled = audience == 2;
+        foreach (var button in events) button.Disabled = !modern || audience != -1 || view.Winner >= 0 || seekTo >= 0;
         if (!scrubbing)
         {
             timeline.SetValueNoSignal(view.Tick);
@@ -180,7 +205,7 @@ internal partial class OperationDesk
             Phase.Advance => "01    拠点へ移動", Phase.Contest => "02    拠点争奪",
             Phase.Return => "03    目標破壊・帰還", _ => "作戦終了"
         };
-        objective.Text = seekEncounter ? "次の交戦まで早送り中" : seekTo >= 0 ? $"移動中   {Elapsed(view.Tick)}  →  {Elapsed(seekTo)}" :
+        objective.Text = seekEncounter ? $"次の{EventLabel}まで早送り中" : seekTo >= 0 ? $"移動中   {Elapsed(view.Tick)}  →  {Elapsed(seekTo)}" :
             audience == 2 ? "個体の受信情報を表示" :
             view.Phase is Phase.Return or Phase.End ? view.Home < 0 ? "帰還状況は非公開" : $"攻撃側の帰還   {view.Home:N0} / {view.Alive:N0} 人" :
             $"連続確保   {Math.Max(0, view.Hold) * .1:0.0} / {Game.Scenario.HoldSeconds} 秒";
@@ -233,10 +258,7 @@ internal partial class OperationDesk
         if (audience != -1) { Notify("全体視点に切り替えると、両陣営の交戦を追えます。"); return; }
         if (view.Winner >= 0) { Notify("試合が終了しました。再生位置を戻してください。"); return; }
         if (seekTo >= 0) return;
-        resumeEncounter = playing;
-        Running = false;
-        seekEncounter = true;
-        seekTo = Game.Scenario.Seconds * 10;
+        StartEventSeek(-1);
     }
 
     private void Notify(string text)

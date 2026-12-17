@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Globalization;
+using Parallax.Adapters.Planning;
 using Parallax.Adapters;
 using Parallax.App;
 using Parallax.Core.Operations;
@@ -9,11 +11,14 @@ internal static partial class Program
 {
     private static readonly string[] OperationHelp =
     [
-        "operation generate --out <new.json> [--seed N | --stress total] [--seconds N] [--hold N] [--budget N]",
+        "operation generate --out <new.json> [--ruleset operation-v1|operation-v2] [--seed N | --stress total] [--seconds N] [--hold N] [--budget N]",
         "operation validate <scenario.json>",
         "operation cost <scenario.json>",
-        "operation catalog",
-        "operation run [--scenario <scenario.json>] [--until tick] [--out <new.pfop>]",
+        "operation catalog [--ruleset operation-v1|operation-v2]",
+        "operation run [--scenario <scenario.json> | --ruleset operation-v1|operation-v2] [--until tick] [--out <new.pfop>]",
+        "operation run (v2 only) [--place-a ollama|openai] [--place-b ollama|openai] [--phase-a ollama|openai] [--phase-b ollama|openai] [--phase-seconds 30,90]",
+        "Ollama models [--model-a NAME] [--model-b NAME]. OpenAI models [--openai-model-a NAME] [--openai-model-b NAME] (default gpt-4.1-mini).",
+        "Limits [--port 11434] [--timeout 60] [--max-calls 12] [--max-output-tokens 8192]. OpenAI routes use the player's API account and can incur charges.",
         "operation replay <match.pfop> [--verify] [--tick N]",
         "operation branch <match.pfop> --tick N [--support 0|1] [--until tick] --out <new.pfop>",
         "operation measure [--scenario <scenario.json> | --stress total] [--until tick] [--out <new.pfop>]"
@@ -26,11 +31,11 @@ internal static partial class Program
             return args switch
             {
                 [] or ["help"] or ["--help"] => OperationHelp,
-                ["catalog"] => OpCatalog(),
-                ["generate", .. var o] => GenerateOperation(Parse(o, "--out", "--seed", "--budget", "--seconds", "--hold", "--stress")),
+                ["catalog", .. var o] => OpCatalog(Ruleset(Parse(o, "--ruleset"))),
+                ["generate", .. var o] => GenerateOperation(Parse(o, "--out", "--seed", "--budget", "--seconds", "--hold", "--stress", "--ruleset")),
                 ["validate" or "cost", var file] => OpCost(ReadInput(() => OpStore.LoadScenario(file))),
-                ["run", .. var o] => RunOperation(Parse(o, "--scenario", "--out", "--until"), false),
-                ["measure", .. var o] => RunOperation(Parse(o, "--scenario", "--out", "--until", "--stress"), true),
+                ["run", .. var o] => RunOperation(Parse(o, ["--scenario", "--out", "--until", "--ruleset", "--phase-seconds", .. PlannerFlags]), false),
+                ["measure", .. var o] => RunOperation(Parse(o, "--scenario", "--out", "--until", "--stress", "--ruleset"), true),
                 ["replay", var file, "--verify", .. var o] => ReplayOperation(file, Parse(o, "--tick")),
                 ["replay", var file, .. var o] => ReplayOperation(file, Parse(o, "--tick")),
                 ["branch", var file, .. var o] => BranchOperation(file, Parse(o, "--out", "--tick", "--support", "--until")),
@@ -40,9 +45,35 @@ internal static partial class Program
         catch (ArgumentException e) { throw new ValidationError("OPERATION", e.Message); }
     }
 
-    private static object OpCatalog() => new
+    private static string Ruleset(Dictionary<string, string> options) =>
+        options.GetValueOrDefault("--ruleset") switch
+        {
+            null or "operation-v2" => "operation-v2",
+            "operation-v1" => "operation-v1",
+            _ => throw new ValidationError("USAGE", "Unknown operation ruleset.")
+        };
+
+    private static Scenario InitialFormation(Dictionary<string, string> options)
     {
-        ruleset = "operation-v1",
+        if (options.TryGetValue("--scenario", out var path))
+        {
+            if (options.ContainsKey("--stress") || options.ContainsKey("--ruleset"))
+                throw new ValidationError("USAGE", "A scenario file already specifies its formation and ruleset.");
+            return ReadInput(() => OpStore.LoadScenario(path));
+        }
+        bool v2 = Ruleset(options) == "operation-v2";
+        if (options.ContainsKey("--stress"))
+        {
+            int count = Number(options, "--stress", 4096);
+            return v2 ? Formation.StressV2(count) : Formation.Stress(count);
+        }
+        int seed = Number(options, "--seed", 42);
+        return v2 ? Formation.StandardV2(seed) : Formation.Standard(seed);
+    }
+
+    private static object OpCatalog(string ruleset) => new
+    {
+        ruleset,
         bodies = Catalog.Bodies.Select(b => new
         {
             kind = b.Kind.ToString(), domain = b.Domain.ToString(), b.Name, b.Price, b.Crew,
@@ -82,9 +113,7 @@ internal static partial class Program
         string path = Required(options, "--out");
         if (options.ContainsKey("--seed") && options.ContainsKey("--stress"))
             throw new ValidationError("USAGE", "Stress formations have a fixed seed.");
-        var original = options.ContainsKey("--stress")
-            ? Formation.Stress(Number(options, "--stress", 4096))
-            : Formation.Standard(Number(options, "--seed", 42));
+        var original = InitialFormation(options);
         var scenario = original with
         {
             Seconds = Number(options, "--seconds", original.Seconds),
@@ -99,28 +128,46 @@ internal static partial class Program
     {
         game.Scenario.Ruleset, game.Tick, phase = game.Phase.ToString(), game.Winner, game.Home, game.Alive,
         game.Hold, units = game.Units.Length, digest = game.Digest(), checkpoints = game.Hashes.Count,
-        directives = game.Directives, events = game.Events.Count,
-        history = game.Events.GroupBy(e => e.Kind).ToDictionary(g => g.Key, g => g.Count())
+        directives = game.Directives, plans = game.Plans.Where(p => p.Tick <= game.Tick), events = game.Events.Count,
+        history = game.Events.GroupBy(e => e.Kind).ToDictionary(g => g.Key, g => g.Count()),
+        objectEvents = game.ObjectEvents.Count,
+        objectHistory = game.ObjectEvents.GroupBy(e => e.Kind).ToDictionary(g => g.Key, g => g.Count())
     };
 
-    private static int EndTick(Operation game, Dictionary<string, string> options)
+    private static int EndTick(Scenario scenario, Dictionary<string, string> options, int minimum = 0)
     {
-        int maximum = game.Scenario.Seconds * 10;
+        int maximum = scenario.Seconds * 10;
         int end = Number(options, "--until", maximum);
-        return end >= game.Tick && end <= maximum ? end : throw new ValidationError("USAGE", "Invalid end tick.");
+        return end >= minimum && end <= maximum ? end : throw new ValidationError("USAGE", "Invalid end tick.");
+    }
+
+    private static OperationPlanner? MatchPlanner(Dictionary<string, string> options)
+    {
+        if (!PlannerFlags.Any(options.ContainsKey) && !options.ContainsKey("--phase-seconds")) return null;
+        var args = PlannerArguments(options);
+        var seconds = new List<int>();
+        if (options.TryGetValue("--phase-seconds", out var times))
+        {
+            foreach (string value in times.Split(','))
+            {
+                if (!int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out int at))
+                    throw new ValidationError("USAGE", "Specify whole seconds separated by commas.");
+                seconds.Add(at);
+            }
+        }
+        if (args.Routes.Any(r => r.Purpose == "phase") != (seconds.Count > 0))
+            throw new ValidationError("USAGE", "Specify --phase-seconds together with --phase-a or --phase-b.");
+        return new OperationPlanner(args.Routes, seconds, args.MaxCalls, args.MaxOutputTokens);
     }
 
     private static object RunOperation(Dictionary<string, string> options, bool measure)
     {
         string? path = options.GetValueOrDefault("--out");
         if (path != null) OutputFiles.RequireUnused(path);
-        if (options.ContainsKey("--stress") && options.ContainsKey("--scenario"))
-            throw new ValidationError("USAGE", "Specify a scenario or a stress count.");
-        var game = new Operation(options.TryGetValue("--scenario", out string? scenario)
-            ? ReadInput(() => OpStore.LoadScenario(scenario))
-            : options.ContainsKey("--stress") ? Formation.Stress(Number(options, "--stress", 4096))
-            : Formation.Standard());
-        int end = EndTick(game, options);
+        var initial = InitialFormation(options);
+        int end = EndTick(initial, options);
+        using var planner = MatchPlanner(options);
+        var game = planner == null ? new Operation(initial) : planner.StartAsync(initial).GetAwaiter().GetResult();
         object? timing = null;
         if (measure)
         {
@@ -144,7 +191,15 @@ internal static partial class Program
                 maximumMs = steps[game.Tick - 1]
             };
         }
-        else game.RunTo(end);
+        else if (planner == null) game.RunTo(end);
+        else
+        {
+            while (game.Tick < end && game.Winner < 0)
+            {
+                game.RunTo(planner.Clip(game, end));
+                if (planner.Due(game)) planner.DecideAsync(game).GetAwaiter().GetResult();
+            }
+        }
 
         long save = Stopwatch.GetTimestamp();
         if (path != null) OpStore.Save(path, game);
@@ -152,7 +207,8 @@ internal static partial class Program
         long? bytes = path == null ? null : new FileInfo(path).Length;
         using var process = Process.GetCurrentProcess();
         long? peakWorkingSetBytes = measure ? process.PeakWorkingSet64 : null;
-        return new { result = OpResult(game), timing, peakWorkingSetBytes, path, saveMs, bytes };
+        return new { result = OpResult(game), calls = planner?.Calls ?? 0, usage = planner?.Usage ?? [],
+            timing, peakWorkingSetBytes, path, saveMs, bytes };
     }
 
     private static Operation ReadOperation(string path)
@@ -160,7 +216,7 @@ internal static partial class Program
         try { return OpStore.Load(path); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
         {
-            throw new ReplayError("operation", "valid operation-v1 recording", e.Message);
+            throw new ReplayError("operation", "valid operation-v1 or operation-v2 recording", e.Message);
         }
     }
 
@@ -196,7 +252,7 @@ internal static partial class Program
                 throw new ValidationError("USAGE", "Expected a live match and team 0 or 1.");
             branch.SetPolicy(team, true);
         }
-        branch.RunTo(EndTick(branch, options));
+        branch.RunTo(EndTick(branch.Scenario, options, branch.Tick));
         OpStore.Save(output, branch);
         return new { parentDigest, tick, path = output, result = OpResult(branch) };
     }

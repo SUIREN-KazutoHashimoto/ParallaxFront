@@ -15,7 +15,7 @@ public partial class Main
         root.Visible = false;
         operationDesk = Add(GetNode<CanvasLayer>("Hud"), new OperationDesk(), 0, 0, 1440, 900);
         operationDesk.Initialize(CloseOperation);
-        GD.Print($"Parallax Front {Product.Build} / {OS.GetName()} / operation-v1 / {operationDesk.Game.Units.Length}");
+        GD.Print($"Parallax Front {Product.Build} / {OS.GetName()} / {operationDesk.Game.Scenario.Ruleset} / {operationDesk.Game.Units.Length}");
 #if DEBUG
         if (OS.GetCmdlineUserArgs() is ["--operation", var path, var kind])
             CaptureOperation(operationDesk, Path.GetFullPath(path), kind);

@@ -19,7 +19,7 @@ public sealed partial class Operation
     }
 
     // Non-scoring relief vehicles remain available for civilian-style recovery gameplay.
-    private bool Relief(int i) => Profiles[i].Strength == 0 && Profiles[i].Seats > 0;
+    private bool Relief(int i) => v2 ? reliefAtStart[i] : Profiles[i].Strength == 0 && Profiles[i].Seats > 0;
 
     private void Observe()
     {
@@ -66,6 +66,11 @@ public sealed partial class Operation
             damage[j] += amount;
             Events.Add(new(Tick, "impact", i, j, amount));
         }
+        ApplyDamage();
+    }
+
+    private void ApplyDamage()
+    {
         for (int j = 0; j < Units.Length; ++j)
         {
             if (damage[j] == 0) continue;
@@ -73,8 +78,10 @@ public sealed partial class Operation
             u.Hp = Math.Max(0, u.Hp - damage[j]); damage[j] = 0;
             u.LastHit = Tick;
             ++u.Hits;
+            if (v2 && u.Hp < 65 && u.Hits % 3 == 0) DamageComponent(j);
             if (u.Hp is > 0 and < 50 && u.Medicine > 0)
             {
+                if (v2) SpendResource(j, Resource.Aid, 1);
                 u.Medicine--; u.Hp += 6;
                 Events.Add(new(Tick, "aid", j, Count:1));
             }
@@ -103,6 +110,12 @@ public sealed partial class Operation
                 int missing = Profiles[j].Ammo - receiver.Ammo;
                 if (missing <= 0 || Gap(supplier.Pose,receiver.Pose) > 36 * 36) continue;
                 int count = Math.Min(supplier.Reserve, missing);
+                if (v2)
+                {
+                    count = Resupply(j, count);
+                    if (count == 0) continue;
+                    SpendResource(i, Resource.Reserve, count);
+                }
                 receiver.Ammo += count;
                 supplier.Reserve -= count;
                 Events.Add(new(Tick,"supply",i,j,count));

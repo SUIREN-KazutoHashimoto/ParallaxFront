@@ -7,6 +7,12 @@ public static partial class Catalog
     public static Dictionary<string,(int Remaining, int Total)> Stock(VisibleUnit unit)
     {
         Dictionary<string,(int Remaining, int Total)> slots = new(StringComparer.Ordinal);
+        if (unit.Components.Length > 0)
+        {
+            foreach (var slot in unit.Components)
+                if (slot.Total > 0) slots.Add(slot.MountId, (slot.Remaining, slot.Total));
+            return slots;
+        }
         int ammo = unit.State.Ammo, aid = unit.State.Medicine, reserve = unit.State.Reserve;
         void Allocate(Mount m, Part p, ref int pool)
         {

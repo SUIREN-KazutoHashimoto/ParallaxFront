@@ -186,8 +186,21 @@ internal partial class FieldDesk
             CloseDialog();
             Require(simulation.Calls == 4 && saved != null && FieldRecording.Verify(saved).Result == game.Result,
                 "Automatic completion and replay with no further inference");
-            simulatedModel = null;
             Prepare(library.BuiltIn("integrated"));
+            Press(pages[2]);
+            Press(providerSettings);
+            var planner = dialog!.GetChild<Panel>(1);
+            Press(planner.GetNode<Button>("Placement/openai"));
+            Press(planner.GetNode<Button>("ApplyPlanner"));
+            Require(providerSetup?.Routes.Single().Provider == "openai" && !JsonData.Text(Draft).Contains("openai"),
+                "The provider choice stays outside the scenario");
+            Press(start);
+            Require(game.Status == Progress.Ready && dialog != null && placement == null && chat == null && simulation.Calls == 4,
+                "A cloud placement requires confirmation before starting any model work");
+            CloseDialog();
+            simulatedModel = null;
+            Prepare(library.BuiltIn("integrated"), true);
+            Require(providerSetup == null, "Loading another map discards network settings");
             await CheckEditor(Press, Require, Shot);
             await CheckPhases(Press, Require, Shot);
             await CheckBranches(Press, Require, Shot);

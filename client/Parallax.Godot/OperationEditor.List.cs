@@ -121,7 +121,7 @@ internal partial class OperationEditor
             foreach (var i in group)
             {
                 var entry = draft.Roster[i];
-                int cost = Catalog.Evaluate(group.Key, entry.Gear).Cost;
+                int cost = ProfileOf(group.Key, entry.Gear).Cost;
                 if (i == index) anchor = rows.Count;
                 if (expanded.Contains(group.Key))
                     rows.Add(new(group.Key, i, 1, cost));
@@ -210,7 +210,7 @@ internal partial class OperationEditor
     {
         ClearRows(details);
         var e = Current;
-        var stats = Catalog.Evaluate(e.Kind, e.Gear);
+        var stats = ProfileOf(e.Kind, e.Gear);
         Text(details, Short(e.Id, 14), 18, 12, 167, 35, 17, Accent, Mono);
         Text(details, BodyOf(e).Name, 177, 12, 187, 35, 19, Paper, Bold);
         Text(details, $"{stats.Cost:N0} pt", 352, 12, 110, 35, 17, Amber, Mono, Right);

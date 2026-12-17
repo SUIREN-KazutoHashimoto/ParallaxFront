@@ -55,6 +55,7 @@ public sealed partial class Operation
             };
             if (e.Team == 0) Alive += b.Crew;
         }
+        if (v2) { FitComponents(); reports = new Report[count]; PostReports(); }
         Checkpoint();
     }
 
@@ -84,14 +85,22 @@ public sealed partial class Operation
             Events.Add(new(Tick, d.Support ? "assist" : "normal", -1, d.Team));
         }
         Move();
-        if (Tick % 10 == 0)
+        if (v2)
+        {
+            SettleMotion();
+            Partition();
+            if (Tick % 10 == 0) { ObserveObjects(); Service(); }
+            AdvanceObjects();
+        }
+        else if (Tick % 10 == 0)
         {
             Partition();
             Observe();
             Service();
         }
-        Resolve();
+        if (v2) ApplyDamage(); else Resolve();
         if (Tick % 5 == 0) DispatchRescue();
+        if (v2) PostReports();
         Evaluate();
         if (Tick % 300 == 0 || Winner >= 0) Checkpoint();
     }
@@ -116,6 +125,7 @@ public sealed partial class Operation
             ref readonly var p = ref Profiles[i];
             if (u.DispatchAt != 0 && Tick >= u.DispatchAt)
             {
+                if (v2) Deliver(i);
                 u.Contact = u.Dispatch; u.Notice = u.ReportedAt; u.Received = Tick;
                 u.DispatchAt = 0; u.Dispatch = -1;
             }

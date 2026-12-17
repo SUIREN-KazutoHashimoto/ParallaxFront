@@ -18,19 +18,21 @@ internal partial class OperationEditor : Control
     private int index;
     private Entry Current => draft.Roster[index];
     private Color Accent => Side[Current.Team];
-    private Label status = null!, actorTotals = null!;
+    private Label edition = null!, status = null!, actorTotals = null!;
     private LineEdit budget = null!, seconds = null!, hold = null!;
     private Button previous = null!, next = null!;
     private readonly Label[] teamTotals = new Label[2];
     private readonly ColorRect[] bars = new ColorRect[2];
     private static Body BodyOf(Entry entry) => Catalog.Bodies[(int)entry.Kind];
+    private Parallax.Core.Operations.Profile ProfileOf(Kind kind, Mount[] gear) =>
+        draft.Ruleset == "operation-v2" ? Operation.EvaluateV2(kind, gear) : Catalog.Evaluate(kind, gear);
 
     public void Initialize(Scenario scenario, Action<Scenario> apply, Action cancel)
     {
         draft = scenario;
         Rect(this, 0, 0, 1440, 900, Black);
         Rect(this, 0, 0, 1440, 3, Side[0]);
-        Text(this, "OPERATION   /   07", 26, 12, 235, 23, 14, Side[0], Mono);
+        edition = Text(this, "", 26, 12, 235, 23, 14, Side[0], Mono);
         Text(this, "部隊編成", 24, 31, 168, 44, 29, Paper, Bold);
         actorTotals = Text(this, "", 25, 71, 216, 20, 14, Subtle);
         for (int i = 0; i < 2; i++)
@@ -88,6 +90,7 @@ internal partial class OperationEditor : Control
 
     private void Totals()
     {
+        edition.Text = "OPERATION   /   " + (draft.Ruleset == "operation-v2" ? "08" : "07");
         previous.Disabled = undo.Count == 0;
         next.Disabled = redo.Count == 0;
         actorTotals.Text = $"{draft.Roster.Length:N0} ユニット   /   両陣営";

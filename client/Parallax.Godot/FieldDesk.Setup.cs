@@ -222,10 +222,11 @@ internal partial class FieldDesk
             });
             Notify("試合設定を適用しました");
         }));
-        Text(body, "同着時    " + (Draft.ScoreRule.Simultaneous == "share" ? "各陣営に加点" : "陣営 ID の昇順で 1 陣営に加点"), 0, 326, 320, 32, 15, Muted);
-        Text(body, $"現地時刻    {Draft.Environment.Hour:00}:00     {Weather(Draft.Environment)}", 0, 363, 320, 30, 15, Muted);
-        phaseSettings = Button(body, "", 0, 405, 320, 46, PhaseOptions, 16);
-        placementSettings = Button(body, "", 0, 462, 320, 46, PlannerOptions, 16);
+        Text(body, "同着時    " + (Draft.ScoreRule.Simultaneous == "share" ? "各陣営に加点" : "陣営 ID の昇順で 1 陣営に加点"), 0, 315, 320, 32, 15, Muted);
+        Text(body, $"現地時刻    {Draft.Environment.Hour:00}:00     {Weather(Draft.Environment)}", 0, 350, 320, 30, 15, Muted);
+        phaseSettings = Button(body, "", 0, 389, 320, 42, PhaseOptions, 16);
+        placementSettings = Button(body, "", 0, 439, 320, 42, PlannerOptions, 16);
+        providerSettings = Button(body, "LLM 接続   OpenAI / Ollama", 0, 489, 320, 44, ProviderOptions, 16, true);
         RefreshPlacement();
     }
 

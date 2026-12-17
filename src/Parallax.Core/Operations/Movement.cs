@@ -161,6 +161,7 @@ public static class Movement
 
     // Keep core angles independent of platform libm. Reduce the Taylor intervals to
     // ±pi/2 for sine and ±tan(pi/8) for arctangent. No heap work in the update loop.
+    internal static (float X, float Z) Direction(float yaw) => (Cos(yaw), Sin(yaw));
     private static float Cos(float angle) => Sin(angle + HalfPi);
 
     private static float Sin(float angle)

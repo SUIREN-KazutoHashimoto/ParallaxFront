@@ -55,7 +55,12 @@ public sealed partial class OllamaChat : IPlacementModel, IDisposable
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Skip)]
     private sealed record ChatMessage(string Content);
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Skip)]
-    private sealed record ChatResponse(ChatMessage Message, bool Done = true);
+    private sealed record ChatResponse(ChatMessage Message, bool Done = true,
+        [property: JsonPropertyName("prompt_eval_count")] int? Input = null,
+        [property: JsonPropertyName("eval_count")] int? Output = null);
+
+    internal Action? BeforeSend { get; init; }
+    internal Action<int, int>? CountTokens { get; init; }
 
     public OllamaChat(LocalSettings config, HttpMessageHandler? transport = null)
     {
@@ -103,7 +108,7 @@ public sealed partial class OllamaChat : IPlacementModel, IDisposable
         return new(key, PlannerJson.Placement(data));
     }
 
-    private async Task<byte[]> ChatAsync<T>(T input, object format, string instruction, CancellationToken token)
+    internal async Task<byte[]> ChatAsync<T>(T input, object format, string instruction, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         var payload = JsonData.Write(new
@@ -119,6 +124,7 @@ public sealed partial class OllamaChat : IPlacementModel, IDisposable
         if (payload.Length > Limit * 4) throw new ValidationError("SIZE", "Placement input is too large.");
         using var request = new HttpRequestMessage(HttpMethod.Post, client.BaseAddress) { Content = new ByteArrayContent(payload) };
         request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json") { CharSet = "utf-8" };
+        BeforeSend?.Invoke();
         Interlocked.Increment(ref calls);
         using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
@@ -136,6 +142,7 @@ public sealed partial class OllamaChat : IPlacementModel, IDisposable
             data.Write(buffer, 0, read);
         }
         var envelope = JsonData.Read<ChatResponse>(data.GetBuffer().AsSpan(0, (int)data.Length));
+        CountTokens?.Invoke(Math.Max(0, envelope.Input ?? 0), Math.Max(0, envelope.Output ?? 0));
         if (!envelope.Done) throw new ValidationError("BAD_SHAPE", "Incomplete local response.");
         return Encoding.UTF8.GetBytes(envelope.Message.Content);
     }

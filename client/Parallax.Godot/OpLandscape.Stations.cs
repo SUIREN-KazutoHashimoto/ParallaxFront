@@ -1,4 +1,5 @@
 using Godot;
+using Parallax.Core.Operations;
 
 namespace Parallax.Client;
 
@@ -102,12 +103,12 @@ internal static partial class CoastSettlements
         spans.Mount(intact, "Beacon", houses);
         ruins.Mount(fallen, "Debris", houses);
 
-        foreach (int side in new[] { -1, 1 })
+        foreach (int home in Terrain.Harbors)
         {
             var harbor = new Batch();
-            int home = 2048 + side * 948;
+            int side = home < Formation.MapSize / 2 ? -1 : 1;
             Color team = side < 0 ? new("1ab4cd") : new("eb5031");
-            foreach (int z in new[] { 1660, 2440 })
+            foreach (int z in Terrain.Depots)
             {
                 var dock = Site(home, z);
                 Mast(harbor, dock, 2.42f, 10, team);
@@ -134,17 +135,16 @@ internal static partial class CoastSettlements
             harbor.Mount(world, "Port" + home, houses);
         }
 
-        foreach (int x in new[] { 684, 1300, 1728, 2380, 2970, 3500 })
+        var cottages = Terrain.Cottages;
+        for (int first = 0; first < cottages.Length; first += 18)
         {
             var village = new Batch();
-            int z = x % 3 == 0 ? 2510 : 1542;
-            for (int i = -4; i <= 4; i++)
-            for (int j = -1; j <= 1; j += 2)
+            foreach (var house in cottages.Slice(first, 18))
             {
-                var p = Site(x + i * 18 + rng.Next(-3, 4), z + j * 16 + rng.Next(-4, 5));
+                int i = house.Facade;
+                var p = Site(house.X, house.Z);
                 village.Floor = p.Y;
-                float h = rng.Next(4) == 0 ? 6 : 3.4f;
-                float w = 4 + rng.NextSingle() * 2;
+                float h = house.Height, w = house.Width * .5f;
                 Color wall = i % 2 == 0 ? cream : new("c39a78");
                 Color tile = i % 3 == 0 ? new("644941") : new("974d38");
                 village.Block(p + Y * (h * .5f - .8f), X * (2 * w), Y * (h + 1.6f), Z * 7, wall, Finish.Render);
@@ -161,7 +161,7 @@ internal static partial class CoastSettlements
                 }
                 village.Block(p + Y * (h + 2.2f) + X * 2.57f, X * .81f, Y * 2.13f, Z * .81f, concrete, Finish.Masonry);
             }
-            village.Mount(world, "Village" + x, houses);
+            village.Mount(world, "Village" + first, houses);
         }
     }
 }

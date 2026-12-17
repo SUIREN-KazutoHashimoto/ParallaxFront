@@ -4,7 +4,7 @@ using Parallax.Core.Operations;
 namespace Parallax.Client;
 
 /// <summary>LOD belongs to the view. The only live data source is the projected pair of snapshots.</summary>
-internal sealed class OpPopulation(Node3D world)
+internal sealed partial class OpPopulation(Node3D world)
 {
     private const int DetailLimit = 10;
     private sealed record Actor(Entry Entry, OpModel Model);
@@ -162,7 +162,16 @@ internal sealed class OpPopulation(Node3D world)
                     detailed.Add(u.Index, a);
                 }
                 a.Model.Root.Transform = transform;
-                a.Model.Pose(state,time);
+                ObjectEvent? action = null;
+                if (kind is <= Kind.Eight or Kind.Warship)
+                    for (int j = view.ObjectEvents.Length - 1; j >= 0; j--)
+                    {
+                        ref readonly var e = ref view.ObjectEvents[j];
+                        if (e.Actor != u.Index || e.Kind is not ("plant" or "throw" or "launch" or "shoot")) continue;
+                        action = e;
+                        break;
+                    }
+                a.Model.Pose(state, time, u.Components, action);
                 continue;
             }
             bool far = kind == Kind.Infantry && eye.DistanceSquaredTo(point) > 175f * 175f;
@@ -176,6 +185,7 @@ internal sealed class OpPopulation(Node3D world)
             }
             batch.Append(transform, u.Entry.Team, state, time, u.Index);
         }
+        Transfers(view, eye, time);
         foreach (var batch in batches.Values) batch.Publish();
     }
 

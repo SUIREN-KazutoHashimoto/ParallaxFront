@@ -236,6 +236,8 @@ internal partial class FieldDesk : Control
     {
         var preview = new FieldSession(candidate);
         StopPhases();
+        ReleasePlanner();
+        if (reset || !ReferenceEquals(candidate, content)) providerSetup = null;
         EndEditor();
         if (expanded) Expand(false);
         if (dialog != null) CloseDialog();

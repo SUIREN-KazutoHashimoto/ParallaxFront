@@ -32,10 +32,9 @@ internal partial class FieldDesk
         BeginPlacement();
     }
 
-    private void Launch(FieldContent candidate, bool placed = false)
+    private void Launch(FieldContent candidate)
     {
-        string? modelId = placed || FieldSession.RequiresPhaseModel(candidate.Draft) ? local.ModelId : null;
-        var session = new FieldSession(candidate, modelId: modelId);
+        var session = new FieldSession(candidate, modelId: chat?.ModelId);
         writer = new FieldRecording(library.Match(session.Id), session);
         saved = null;
         SwitchTo(session);
@@ -44,6 +43,11 @@ internal partial class FieldDesk
 
     private void SwitchTo(FieldSession session)
     {
+        if (session.IsReplay)
+        {
+            ReleasePlanner();
+            providerSetup = null;
+        }
         setup = false;
         game = session;
         content = session.Content;
@@ -134,6 +138,8 @@ internal partial class FieldDesk
         {
             if (!game.IsReplay && writer != null) Guard(() =>
             {
+                chat?.RecordCalls(game);
+                ReleasePlanner();
                 writer.Commit();
                 saved = writer.Target;
                 writer = null;
@@ -286,6 +292,8 @@ internal partial class FieldDesk
             $"{Describe(result.Reason)}    /    tick {result.Tick}    /    {result.Tick * .1:0.0} 秒", 746, 558);
         Text(p, string.Join("\n", view.Teams.OrderByDescending(t => t.Score).Select(Standing)),
             34, 102, 433, 216, view.Teams.Length > 6 ? 14 : 17, White, Bold);
+        if (game.ModelCalls.Count > 0)
+            Button(p, "LLM 利用履歴", 478, 99, 236, 42, () => UsageReport(), 15);
         if (view.Units.Any(u => u.Arena != null))
             Button(p, "模擬戦績", 478, 149, 236, 46, ArenaStandings, 15);
         if (game.Inputs.Count > 0)

@@ -25,6 +25,33 @@ public static partial class Formation
     public static Scenario Standard(int seed = 42) => Generate(2 * PerSide, 250_000, seed);
     public static Scenario Stress(int count = 4096) => Generate(count, MaxBudget, 42);
 
+    public static Scenario StandardV2(int seed = 42) => Equip(Standard(seed));
+    public static Scenario StressV2(int count = 4096) => Equip(Stress(count));
+
+    private static Scenario Equip(Scenario source)
+    {
+        // The same mix for each side. Store the resulting loadout in the scenario.
+        int[] serial = [0, 0];
+        for (int i = 0; i < source.Roster.Length; i++)
+        {
+            var entry = source.Roster[i];
+            if (entry.Kind != Kind.Infantry) continue;
+            string? item = (serial[entry.Team]++ % 20) switch
+            {
+                0 or 10 => "mine", 1 => "smoke", 2 => "flare", 3 => "rocket", 4 => "launcher", _ => null
+            };
+            if (item == null) continue;
+            var gear = entry.Gear;
+            int index = Array.FindIndex(gear, x => Catalog.Get(x.Part).Family == "pack");
+            var kit = gear[index];
+            var extra = new Mount("kit", item + "-2", 1, []);
+            if (item is "launcher" or "rocket")
+                source.Roster[i] = entry with { Gear = [.. gear, extra] };
+            else gear[index] = kit with { Children = [.. kit.Children, extra] };
+        }
+        return Check(source with { Ruleset = "operation-v2" });
+    }
+
     private static Scenario Generate(int count, int budget, int seed)
     {
         if (count is < 2 or > MaxUnits) throw new ArgumentException("配置数が範囲外です。");
@@ -95,7 +122,7 @@ public static partial class Formation
 
     public static void Validate(Scenario scenario)
     {
-        if (scenario is not { Ruleset: "operation-v1", Size: MapSize, Seed: >= 0 })
+        if (scenario is not { Ruleset: "operation-v1" or "operation-v2", Size: MapSize, Seed: >= 0 })
             throw new ArgumentException("ルール、地図サイズまたはシードが不正です。");
         if (scenario.Roster is not { Length: >= 2 and <= MaxUnits })
             throw new ArgumentException($"両陣営を合わせて2～{MaxUnits}体必要です。");

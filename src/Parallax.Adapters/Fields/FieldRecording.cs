@@ -20,6 +20,8 @@ public sealed partial class FieldRecording
 {
     private const int StateLimit = 24 * 1024 * 1024;
     private const int InputLimit = 8 * 1024 * 1024;
+    private const string ModelCallsFile = "model-calls.json";
+    private const int ModelCallsLimit = 12 * 1024 * 1024;
     private const int EventLimit = 64 * 1024 * 1024;
     private readonly string target;
     private readonly string partial;
@@ -97,6 +99,7 @@ public sealed partial class FieldRecording
         game.Committed -= Record;
         if (game.Origin != null) Put("branch.json", JsonData.Write(game.Origin));
         Put("inputs.ndjson", OutputFiles.Lines(game.Inputs), InputLimit);
+        if (game.ModelCalls.Count != 0) Put(ModelCallsFile, JsonData.Write(game.ModelCalls), ModelCallsLimit);
         foreach (var point in game.Checkpoints)
             Put(SnapshotPath(point), JsonData.Write(point), StateLimit);
         Put("checks.ndjson", OutputFiles.Lines(checks));
@@ -120,6 +123,7 @@ public sealed partial class FieldRecording
         var session = new FieldSession(game.Content, game.Id, game.ModelId, game.Origin);
         var next = new FieldRecording(directory, session);
         session.FinishRecorded(game.Inputs);
+        foreach (var call in game.ModelCalls) session.RecordModelCall(call);
         if (Project(session.State) != Project(game.State)) throw new IOException("Retry did not reproduce this match.");
         if (!session.Events.SequenceEqual(game.Events)) throw new IOException("Event history differs from the completed match.");
         next.Commit();
@@ -140,9 +144,9 @@ public sealed partial class FieldRecording
     {
         var header = JsonData.Read<RecordingHeader>(ReadInside(directory, "match.json", DataLimit));
         bool legacy = header.FormatVersion == 2 && header.Build is Product.SurveyBuild or Product.EditorBuild;
-        bool current = header.FormatVersion == 3 && header.Build is Product.Build or Product.ArenaBuild or Product.ExerciseBuild or Product.AnalysisBuild or Product.PhaseBuild;
+        bool current = header.FormatVersion == 3 && header.Build is Product.Build or Product.OperationBuild or Product.ArenaBuild or Product.ExerciseBuild or Product.AnalysisBuild or Product.PhaseBuild;
         if (!legacy && !current || header.Ruleset != FieldScenario.Rule || header.MatchId == Guid.Empty ||
-            header.ParentId != null && header.Build is not (Product.Build or Product.ArenaBuild or Product.ExerciseBuild or Product.AnalysisBuild))
+            header.ParentId != null && header.Build is not (Product.Build or Product.OperationBuild or Product.ArenaBuild or Product.ExerciseBuild or Product.AnalysisBuild))
             throw new ReplayError("compatibility", Product.Build + "/" + FieldScenario.Rule, "unsupported");
 
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -177,7 +181,7 @@ public sealed partial class FieldRecording
         Same("mods.lock.json", config, JsonData.Write(content.Lock));
         foreach (var (name, bytes) in content.Files) CheckDigest("content/" + name, JsonData.Digest(bytes.AsSpan()));
 
-        if (header.Build is not (Product.Build or Product.ArenaBuild) && content.Draft.Roster.Any(u =>
+        if (header.Build is not (Product.Build or Product.OperationBuild or Product.ArenaBuild) && content.Draft.Roster.Any(u =>
             u.Equipment?.At("arena") != null || u.Equipment?.At("pack") != null))
             throw new ReplayError("compatibility", Product.Build + "/" + FieldScenario.Rule, "unsupported");
 
@@ -210,6 +214,23 @@ public sealed partial class FieldRecording
         catch (ValidationError e)
         {
             throw new ReplayError("inputs.ndjson", "valid simultaneous batch", e.Code, session.Tick);
+        }
+        if (header.Build == Product.Build &&
+            (header.Files.ContainsKey(ModelCallsFile) || File.Exists(Path.Combine(directory, ModelCallsFile))))
+        {
+            var bytes = Get(ModelCallsFile, ModelCallsLimit);
+            try
+            {
+                var calls = JsonData.Read<FieldModelCall[]>(bytes);
+                if (calls.Length == 0 || calls.Length > (batches.Count + 1) * session.Scenario.Teams.Length)
+                    throw new ReplayError(ModelCallsFile, "one entry per team and decision at most", "invalid length");
+                foreach (var call in calls) session.RecordModelCall(call);
+                Same(ModelCallsFile, bytes, JsonData.Write(session.ModelCalls));
+            }
+            catch (ValidationError e)
+            {
+                throw new ReplayError(ModelCallsFile, "valid model usage metadata", e.Code);
+            }
         }
         if (!legacy)
         {

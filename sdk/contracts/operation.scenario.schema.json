@@ -1,12 +1,12 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Parallax Front operation-v1 scenario",
-  "description": "Portable operation input. Run operation validate to check identity, attachment compatibility, capacity and the two budgets.",
+  "title": "Parallax Front operation-v1 and operation-v2 scenarios",
+  "description": "Portable operation input. New v2 scenarios declare their ruleset explicitly. A missing ruleset preserves the P7 simulation. Model settings and credentials are never part of this file. Run operation validate to check identity, attachment compatibility, capacity and the two budgets.",
   "type": "object",
   "additionalProperties": false,
   "required": ["roster"],
   "properties": {
-    "ruleset": {"const": "operation-v1", "default": "operation-v1"},
+    "ruleset": {"enum": ["operation-v1", "operation-v2"], "default": "operation-v1"},
     "size": {"const": 4096, "default": 4096},
     "seed": {"type": "integer", "minimum": 0, "maximum": 2147483647, "default": 42},
     "seconds": {"type": "integer", "minimum": 1, "maximum": 3600, "default": 900},

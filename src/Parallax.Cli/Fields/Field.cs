@@ -29,6 +29,10 @@ internal static partial class Program
         "field place [generation options | --scenario <file> | --profile <profile>] --auto A,B --model NAME [--port 11434] [--timeout 60] --out <new.json>",
         "field run [generation options | --scenario <file> | --draft <file> | --profile <profile>] [--user <user directory> | --root <all mods>] [--auto A,B|none] [--model NAME --port N --timeout S] [--trace <new file>] [--out <new folder>]",
         "field run is unattended. Set scheduled phases to keep or localLlm. --auto controls placement only. --model is required for local inference.",
+        "field place/run: [--place-a ollama|openai] [--place-b ollama|openai] (first and second teams in file order, replaces --auto and --model)",
+        "field run: [--phase-a ollama|openai] [--phase-b ollama|openai] --phase-seconds 3,10 (explicit times required for these selectors)",
+        "Providers: [--model-a NAME] [--model-b NAME] [--openai-model-a NAME] [--openai-model-b NAME] [--max-calls 12] [--max-output-tokens 8192]",
+        "OpenAI sends limited game inputs to an external service and may incur charges. Set your key in the game or OPENAI_API_KEY.",
         "field replay <recording> --verify [--trace <new file>]",
         "field branch <parent> --tick N --team A --choice score|bonus --out <new folder> [--trace <new file>]",
         "field compare <first> <second>",
@@ -39,8 +43,8 @@ internal static partial class Program
     private static readonly string[] GenerationOptions =
         ["--preset", "--width", "--depth", "--land", "--relief", "--seed", "--match-seed", "--count"];
 
-    private static readonly string[] FieldOptions =
-        [.. GenerationOptions, "--scenario", "--root", "--profile", "--auto", "--model", "--port", "--timeout", "--out"];
+    private static string[] FieldOptions =>
+        [.. GenerationOptions, "--scenario", "--root", "--profile", "--auto", "--model", "--out", .. PlannerFlags];
 
     private static object Field(string[] args) => args switch
     {
@@ -61,7 +65,7 @@ internal static partial class Program
         ["validate", var file] => FieldInfo(ReadInput(() => FieldLibrary.Read(file))),
         ["mods", "validate", .. var options] => FieldMods(Parse(options, "--root", "--user", "--profile", "--lock")),
         ["place", .. var options] => SavePlacement(Parse(options, FieldOptions)),
-        ["run", .. var options] => RunField(Parse(options, [.. FieldOptions, "--trace", "--draft", "--user"])),
+        ["run", .. var options] => RunField(Parse(options, [.. FieldOptions, "--trace", "--draft", "--user", "--phase-seconds"])),
         ["replay", var folder, "--verify", .. var options] => ReplayField(folder, Parse(options, "--trace")),
         _ => throw new ValidationError("USAGE", "Run with --help to list field commands.")
     };
@@ -130,36 +134,62 @@ internal static partial class Program
     private static LocalSettings ModelOptions(Dictionary<string, string> opts) =>
         new(opts.GetValueOrDefault("--model") ?? "", Number(opts, "--port", 11434), Number(opts, "--timeout", 60));
 
-    private static FieldContent PlaceField(Dictionary<string, string> opts, FieldContent content, out int placementCalls)
+    private static FieldPlanner ConfigureField(Dictionary<string, string> opts, ref FieldContent content, bool placeOnly)
     {
-        placementCalls = 0;
+        var draft = content.Draft;
+        if (HasPlannerOptions(opts) || opts.ContainsKey("--phase-seconds"))
+        {
+            if (opts.ContainsKey("--auto") || opts.ContainsKey("--model"))
+                throw new ValidationError("USAGE", "Use team-specific providers separately from --auto and --model.");
+            var args = PlannerArguments(opts, draft.Teams[0].Id, draft.Teams[1].Id);
+            bool phase = args.Routes.Any(r => r.Purpose == "phase");
+            if (placeOnly && phase || phase != opts.ContainsKey("--phase-seconds"))
+                throw new ValidationError("USAGE", "Use field run with --phase-seconds and --phase-a or --phase-b.");
+            var times = draft.PhaseTimesSeconds;
+            if (opts.TryGetValue("--phase-seconds", out var seconds))
+                times = [.. seconds.Split(',').Select(v => int.TryParse(v, NumberStyles.None, CultureInfo.InvariantCulture, out var n)
+                    ? n : throw new ValidationError("USAGE", "Specify whole seconds separated by commas."))];
+            var manual = draft.Teams.Where(t => t.Phase == "manual" &&
+                !args.Routes.Any(r => r.TeamId == t.Id && r.Purpose == "phase")).Select(t => t.Id);
+            var candidate = FieldPlanner.Configure(draft, args.Routes, times, manual);
+            if (!placeOnly) FieldSession.ValidateUnattended(candidate);
+            content = content.Edit(candidate);
+            return new(candidate, args.Routes, args.MaxCalls, args.MaxOutputTokens, placeOnly);
+        }
+
+        if (!placeOnly) FieldSession.ValidateUnattended(draft);
         if (opts.TryGetValue("--auto", out var teams))
         {
             var ids = teams == "none" ? [] : teams.Split(',');
-            if (ids.Length != ids.Distinct(StringComparer.Ordinal).Count() || ids.Any(id => !content.Draft.Teams.Any(t => t.Id == id)))
+            if (ids.Length != ids.Distinct(StringComparer.Ordinal).Count() || ids.Any(id => !draft.Teams.Any(t => t.Id == id)))
                 throw new ValidationError("TEAM", "Specify distinct team IDs separated by commas or none.");
             content = content.Edit(content.Draft with
             {
                 Teams = [.. content.Draft.Teams.Select(t => t with { Placement = ids.Contains(t.Id) ? "localLlm" : "manual" })]
             });
         }
-        if (PlacementRules.Requests(content.Draft).IsEmpty) return content;
         var settings = ModelOptions(opts);
-        using var chat = new OllamaChat(settings);
-        var prepared = new PlacementCoordinator().ProposeAsync(content, chat, settings.Timeout).GetAwaiter().GetResult();
-        placementCalls = chat.Calls;
-        return prepared;
+        bool needed = !PlacementRules.Requests(content.Draft).IsEmpty ||
+            !placeOnly && FieldSession.RequiresPhaseModel(content.Draft);
+        if (needed) settings.Validate();
+        return new(content.Draft, needed ? FieldPlanner.LocalRoutes(content.Draft, settings) : [], 30000, 8192, placeOnly);
     }
+
+    private static FieldContent PlaceField(FieldContent source, FieldPlanner planner) =>
+        planner.HasPlacement ? new PlacementCoordinator().ProposeAsync(source, planner.Router, planner.Timeout)
+            .GetAwaiter().GetResult() : source;
 
     private static object SavePlacement(Dictionary<string, string> opts)
     {
         if (!opts.TryGetValue("--out", out var file)) throw new ValidationError("USAGE", "Specify --out.");
         OutputFiles.RequireUnused(file);
-        var content = PlaceField(opts, ReadField(opts), out int calls);
+        var source = ReadField(opts);
+        using var planner = ConfigureField(opts, ref source, true);
+        var content = PlaceField(source, planner);
         // The saved layout is ready for offline play without asking the model again.
         var s = content.Draft with { Teams = [.. content.Draft.Teams.Select(t => t with { Placement = "manual" })] };
         FieldLibrary.WriteNew(file, s);
-        return new { prepared = true, calls, scenario = FieldInfo(s) };
+        return new { prepared = true, calls = planner.Router.Calls, modelCalls = planner.Router.Usage, scenario = FieldInfo(s) };
     }
 
     private static object RunField(Dictionary<string, string> opts)
@@ -168,13 +198,9 @@ internal static partial class Program
         string output = opts.GetValueOrDefault("--out") ?? Path.Combine(Product.UserDirectory, "fields", matchId.ToString("N"));
         CheckRecordingPaths(output, opts.GetValueOrDefault("--trace"));
         var source = ReadField(opts);
-        // Reject an unattended manual wait or missing phase model before contacting the placement provider.
-        FieldSession.ValidateUnattended(source.Draft);
-        var settings = FieldSession.RequiresPhaseModel(source.Draft) ? ModelOptions(opts) : null;
-        using var chat = settings == null ? null : new OllamaChat(settings);
-        var content = PlaceField(opts, source, out int placementCalls);
-        string? modelId = settings?.ModelId ?? (placementCalls > 0 ? ModelOptions(opts).ModelId : null);
-        var session = new FieldSession(content, matchId, modelId);
+        using var planner = ConfigureField(opts, ref source, false);
+        var content = PlaceField(source, planner);
+        var session = new FieldSession(content, matchId, planner.ModelId);
         using var trace = TraceFile(opts);
         var store = new FieldRecording(output, session);
         Capture(trace, session.State);
@@ -188,12 +214,15 @@ internal static partial class Program
                 if (boundaries.Contains(f.State.Tick)) trace.Flush();
             };
         }
-        session.FinishAsync(chat, settings?.Timeout ?? TimeSpan.Zero).GetAwaiter().GetResult();
+        session.FinishAsync(planner.Router, planner.Timeout).GetAwaiter().GetResult();
+        planner.RecordCalls(session);
         store.Commit();
         return new
         {
             build = Product.Build, matchId = session.Id, session.Scenario.ScenarioId, session.Result, session.State.Teams,
-            placementCalls, phaseCalls = chat?.Calls ?? 0, phases = session.Inputs.Count, recording = output
+            placementCalls = session.ModelCalls.Count(c => c.Sent && c.Purpose == "placement"),
+            phaseCalls = session.ModelCalls.Count(c => c.Sent && c.Purpose == "phase"),
+            phases = session.Inputs.Count, session.ModelCalls, recording = output
         };
     }
 
@@ -229,7 +258,7 @@ internal static partial class Program
         return new
         {
             verified = true, matchId = session.Id, states = session.Tick + 1, session.Result, session.State.Teams,
-            phases = session.Inputs.Count
+            phases = session.Inputs.Count, session.ModelCalls
         };
     }
 }

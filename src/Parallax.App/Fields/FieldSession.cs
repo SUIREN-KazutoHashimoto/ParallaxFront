@@ -75,6 +75,7 @@ public sealed partial class FieldSession
         IsReplay = true;
         Id = finished.Id;
         ModelId = finished.ModelId;
+        modelCalls.AddRange(finished.modelCalls);
         Origin = finished.Origin;
         originalTimes = finished.originalTimes;
         changes = finished.changes;

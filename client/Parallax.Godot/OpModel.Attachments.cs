@@ -14,23 +14,26 @@ internal static partial class VehicleModels
         public readonly Kind Kind;
         public readonly string Key;
         public readonly List<Mount> Racks = [];
-        public string? Hand;
+        public readonly List<Mount> Hands = [], Belt = [];
+        public readonly Dictionary<string, int> Utilities = [];
 
         public OpFit(Entry entry)
         {
             Kind = entry.Kind;
             var signature = new System.Text.StringBuilder();
-            void Read(Mount[] items)
+            void Read(Mount[] items, bool payload = false)
             {
                 foreach (var mount in items)
                 {
                     string family = Catalog.Get(mount.Part).Family;
                     variants.TryAdd(family, mount.Part[^1] - '0');
+                    if (!payload) Utilities.TryAdd(family, mount.Part[^1] - '0');
                     if (family == "rack") Racks.Add(mount);
+                    if (family is "grenade" or "smoke" or "flare" or "mine") Belt.Add(mount);
                     if (family is "pistol" or "rifle" or "smg" or "precision" or "light" or "heavy" or "rocket" or "launcher")
-                        Hand ??= family;
-                    signature.Append('(').Append(mount.Part);
-                    Read(mount.Children);
+                        Hands.Add(mount);
+                    signature.Append('(').Append(mount.Part).Append('*').Append(mount.Count);
+                    Read(mount.Children, payload || family is "aam" or "agm" or "sam" or "ssm" or "asm");
                     signature.Append(')');
                 }
             }
@@ -47,6 +50,8 @@ internal static partial class VehicleModels
         public readonly Dictionary<string, ShaderMaterial> Finishes = [];
         public readonly Dictionary<Color, Mesh> TrackShell = [];
         public readonly Dictionary<(Kind, Color, string, string), Mesh?> Meshes = [];
+        public readonly Dictionary<PropShape, Mesh> Props = [];
+        public readonly StandardMaterial3D PropFinish = new() { VertexColorUseAsAlbedo = true, Roughness = .67f };
         public readonly StandardMaterial3D Scorch = new()
         {
             VertexColorUseAsAlbedo = true, AlbedoColor = new("6e6860"), Metallic = .08f, Roughness = .94f
@@ -77,25 +82,39 @@ internal static partial class VehicleModels
         return new MeshInstance3D { Mesh = mesh, Name = name, MaterialOverride = material };
     }
 
-    internal static Node3D? OpCarry(OpFit fit, Color team, Archipelago stage)
+    internal static Node3D OpCarry(OpFit fit, Mount mount, Color team, Archipelago stage)
     {
-        if (fit.Hand is not { } item) return null;
-        return OpKit(fit, stage, team, "ground", "Carried", p =>
+        var item = Catalog.Get(mount.Part).Family;
+        return OpKit(fit, stage, team, "ground", "Carried" + mount.Part, p =>
         {
-            int variant = fit.Type(item);
-            var finish = variant switch { 1 => Alloy, 3 => Sand, 4 => Sage, _ => Olive };
+            int variant = mount.Part[^1] - '0';
+            var finish = variant switch { 1 => Alloy, 3 => Sand, 4 => Sage, 5 => Graphite, _ => Olive };
             float size = item switch
             {
-                "precision" => 1.26f, "smg" => .78f, "light" => 1.14f, "pistol" => .44f, _ => 1
+                "precision" => 1.26f, "smg" => .78f, "light" => 1.14f, "heavy" => 1.3f, _ => 1
             };
-            if (item is "launcher" or "rocket" or "heavy")
+            size *= .95f + .025f * variant;
+            if (item == "pistol")
             {
-                p.Rod(finish, new(-.28f, 0, 0), new(.54f, 0, 0), .073f);
+                p.Box(finish, new(.06f,.004f,0), new(.216f*size,.052f,.035f));
+                p.Box(Graphite, new(.025f,-.027f,0), new(.163f,.018f,.032f));
+                p.Box(team, new(-.019f,.032f,0), new(.022f,.011f,.024f));
+            }
+            else if (item == "rocket")
+            {
+                p.Rod(finish, new(-.34f, 0, 0), new(.54f*size, 0, 0), .073f);
                 for (int n = 0; n < 5; n++)
                 {
                     float x = -.27f + n * .193f;
                     p.Rod(n == 3 ? team : Graphite, new(x, 0, 0), new(x + .025f, 0, 0), .078f);
                 }
+            }
+            else if (item == "launcher")
+            {
+                p.Panel(finish, 0, .068f, [new(-.275f,.015f),new(.135f,.036f),new(.126f,-.056f),new(-.275f,-.085f)]);
+                p.Rod(Graphite, new(.108f,0,0), new(.42f*size,0,0), .053f);
+                p.Rod(finish, new(.139f,-.082f,-.088f), new(.139f,-.082f,.088f), .098f);
+                p.Rod(team, new(.358f,0,0), new(.378f,0,0), .055f);
             }
             else
             {
@@ -105,7 +124,14 @@ internal static partial class VehicleModels
                 for (int n = 0; n < 7; n++)
                     p.Box(n == 5 ? team : finish, new((.169f + .03f*n)*size,0,0), new(.018f*size,.071f,.071f));
                 p.Rod(Rubber, new(.36f*size,0,0), new(.57f*size,0,0), .018f);
-                p.Box(Graphite, new(.107f,-.085f,0), new(.061f,.123f,.046f), new Basis(Vector3.Back,.15f));
+                if (item is "heavy" or "light")
+                {
+                    p.Box(finish, new(.112f,-.085f,.042f), new(.14f,item == "heavy" ? .196f : .14f,.129f));
+                    foreach (int side in Sides)
+                        p.Rod(Rubber,new(.395f*size,-.032f,side*.037f),new(.196f,-.068f,side*.055f),.011f);
+                    if (item == "heavy") p.Rod(Graphite,new(.355f*size,0,0),new(.506f*size,0,0),.048f);
+                }
+                else p.Box(Graphite, new(.107f,-.085f,0), new(.061f,.123f,.046f), new Basis(Vector3.Back,.15f));
                 if (item == "precision" || fit.Has("optics"))
                     p.Rod(Rubber, new(-.065f,.067f,0), new(.112f,.067f,0), .034f);
             }
@@ -190,12 +216,8 @@ internal static partial class VehicleModels
                         }
                     });
                 break;
-            case Kind.Delta or Kind.Sweep or Kind.Jet or Kind.Twin:
-                if (fit.Racks.Count > 0)
-                    cargo = Add("Pods", p => PodStyle(p, fit, team));
-                break;
             case Kind.Warship:
-                if (fit.Has("naval") || fit.Racks.Count > 0)
+                if (fit.Has("naval"))
                     Add("UpperDeck", p => DeckStyle(p, fit, team));
                 break;
             case Kind.Support:
@@ -429,23 +451,6 @@ internal static partial class VehicleModels
         }
     }
 
-    private static void PodStyle(Parts p, OpFit fit, Color team)
-    {
-        for (int i = 0; i < Math.Min(4,fit.Racks.Count); i++)
-        {
-            float z = (i%2 == 0 ? -1 : 1)*(i<2 ? 2f : 2.998f);
-            float x = fit.Kind == Kind.Sweep ? -1.99f : -1.13f;
-            p.Panel(Graphite,z,.101f,[new(x-.514f,.121f),new(x+.661f,.121f),
-                new(x+.412f,-.372f),new(x-.442f,-.372f)]);
-            if (fit.Racks[i].Children.Length == 0) continue;
-            float length = 1.158f + .096f*(fit.Racks[i].Children[0].Part[^1]-'0');
-            p.Rod(Ivory,new(x-length,-.396f,z),new(x+length,-.396f,z),.091f,12);
-            p.Rod(team,new(x+.48f,-.396f,z),new(x+.556f,-.396f,z),.102f,12);
-            p.Panel(Alloy,z,.028f,[new(x-length,-.15f),new(x-length+.409f,-.39f),
-                new(x-length,-.62f)]);
-        }
-    }
-
     private static void DeckStyle(Parts p, OpFit fit, Color team)
     {
         if (fit.Has("naval"))
@@ -455,7 +460,5 @@ internal static partial class VehicleModels
             p.Rod(Graphite,new(9.99f,3.657f,0),new(13.26f,3.993f,0),.095f,12);
             p.Box(team,new(9.234f,3.522f,0),new(.211f,.731f,1.991f));
         }
-        for (int i=0;i<Math.Min(fit.Racks.Count,2);i++)
-            Container(p,new(-8.86f,2.998f,i==0?-1.212f:1.212f),new(2.66f,1.217f,1.69f),new("697476"));
     }
 }
