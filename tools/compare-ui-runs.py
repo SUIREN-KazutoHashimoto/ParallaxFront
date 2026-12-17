@@ -103,14 +103,61 @@ def compare(line, fields):
     return dict(passed=True, displays=displays, line=clips, fields=world, referenceTraces=traces)
 
 
+def exercise_records(folder, build):
+    records = {}
+    for manifest in (folder / "user/fields").glob("*/match.json"):
+        meta, game = read(manifest), manifest.parent
+        require(meta["build"] == build and meta["ruleset"] == "survey-v1", "Unexpected exercise build")
+        scenario = read(game / "initial.json")["scenario"]
+        require(scenario["scenarioId"] == "exercise", "Expected the exercise scenario")
+        unit, = (u for u in scenario["roster"] if u["id"] == "A1")
+        chart = any(p["part"] == "chart" for p in unit["equipment"]["children"])
+        key = "withChart" if chart else "withoutChart"
+        require(key not in records, "Duplicate exercise loadout")
+        # Only read local files from the game folder. Never resolve a path supplied by a manifest.
+        checksums = {p.relative_to(game).as_posix(): sha256(p.read_bytes()).hexdigest()
+                     for p in game.rglob("*") if p.is_file() and p != manifest}
+        require(meta["files"] == checksums, "A saved exercise file changed")
+        result = read(game / "result.json")
+        require(result.pop("matchId") == meta["matchId"], "Wrong result ID")
+        del checksums["result.json"]
+        records[key] = dict(files=checksums, result=result,
+                            events=len((game / "events.ndjson").read_bytes().splitlines()),
+                            checks=len((game / "checks.ndjson").read_bytes().splitlines()))
+    require(len(records) == 2, "Both exercise loadouts are required")
+    return records
+
+
+def compare_exercise(folders, build):
+    reports = [read(folder / "exercise.json") for folder in folders]
+    require(reports[0] == reports[1] and reports[0]["checks"], "Exercise checks or result differ")
+    records = [exercise_records(folder, build) for folder in folders]
+    require(records[0] == records[1], "Different exercise inputs, checkpoints, events or outcomes")
+    names = [{p.name for p in folder.glob("*.png")} for folder in folders]
+    require(len(names[0]) == 19 and names[0] == names[1], "Expected 19 corresponding exercise screenshots")
+    pairs = {}
+    for name in sorted(names[0]):
+        require(Path(name).stem in reports[0]["checks"], "Missing exercise screenshot assertion")
+        (size, a), (other, b) = [image(folder / name) for folder in folders]
+        require(size == other == (1280, 800), "Inconsistent exercise image size")
+        pairs[name] = [a, b]
+    for i in range(2):
+        require(len({d[i] for d in pairs.values()}) == len(pairs), "Duplicate exercise image")
+    return dict(checks=len(reports[0]["checks"]), screens=len(pairs), imageSha256=pairs,
+                identicalPngFiles=sum(a == b for a, b in pairs.values()), recordings=records[0])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for mode in ("line", "fields"):
         parser.add_argument("--" + mode, nargs=2, type=Path, required=True, metavar=("FIRST", "SECOND"))
+    parser.add_argument("--exercise", nargs=2, type=Path, metavar=("FIRST", "SECOND"))
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     try:
         report = compare(args.line, args.fields)
+        if args.exercise:
+            report["exercise"] = compare_exercise(args.exercise, report["fields"]["build"])
         with args.out.open("x", encoding="utf8") as stream:
             json.dump(report, stream, indent=2)
             stream.write("\n")
@@ -122,6 +169,9 @@ def main():
               f"{group['identicalViewFiles']} identical JSON files, {group['identicalPngFiles']} identical PNGs")
     if report["fields"]["views"]["export.png"]["savedDraft"]["independentIds"]:
         print("export.json differs only in the Save As ID. Both saved coast drafts verified.")
+    if args.exercise:
+        group = report["exercise"]
+        print(f"exercise: {group['checks']} checks, {group['screens']} screens, both loadouts reproduced")
 
 
 if __name__ == "__main__":

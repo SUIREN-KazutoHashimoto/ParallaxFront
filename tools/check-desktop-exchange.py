@@ -31,9 +31,15 @@ def trace(file):
     return [json.loads(row) for row in file.read_bytes().splitlines()]
 
 
-def line_count(file):
+def trace_summary(file):
+    # The exercise contains a separate inbox per unit. Avoid keeping several
+    # complete copies of its trace in memory at the same time.
+    digest, count = sha256(), 0
     with file.open("rb") as stream:
-        return sum(1 for _ in stream)
+        for row in stream:
+            digest.update(row)
+            count += 1
+    return count, digest.hexdigest()
 
 
 def signatures(folder):
@@ -86,19 +92,22 @@ def scan(args, work):
     def exchange(name, options, field=False):
         prefix = ["field"] if field else []
         records = {}
+        summaries = {}
         for platform in ("windows", "linux"):
             folder = f"{name}-{platform}"
             records[platform] = folder
-            data = run(platform, *prefix, *options, "--out", folder, "--trace", folder + ".ndjson")
+            with TemporaryDirectory(dir=work) as scratch:
+                dest = Path(scratch) / "trial.ndjson"
+                data = run(platform, *prefix, *options, "--out", folder, "--trace", dest.relative_to(work).as_posix())
+                summaries[platform] = trace_summary(dest)
+                if not field:
+                    golden = FIXTURES / ("mods" if name == "late-bell" else "p0") / f"{name}.ndjson"
+                    require(trace(dest) == trace(golden), "Different marker trace")
             if "build" in data:
                 require(build == data["build"], "Build identifiers differ")
-        source = work / (records["windows"] + ".ndjson")
-        require(source.read_bytes() == (work / (records["linux"] + ".ndjson")).read_bytes(),
-                f"Different Windows and Linux traces in {name}")
-        states = line_count(source)
+        require(summaries["windows"] == summaries["linux"], f"Different Windows and Linux traces in {name}")
+        states, digest = summaries["windows"]
         if not field:
-            golden = FIXTURES / ("mods" if name == "late-bell" else "p0") / f"{name}.ndjson"
-            require(trace(source) == trace(golden), "Different marker trace")
             oracle[name] = states
             for folder in records.values():
                 require(read(work / folder / "mods.lock.json") == read(FIXTURES / "mods" / f"{name}.lock.json"),
@@ -107,15 +116,16 @@ def scan(args, work):
             folder = records[source_platform]
             before = signatures(work / folder)
             cmd = [*prefix, "replay", folder, "--verify"]
-            if field:
-                cmd.extend(["--trace", folder + "-other.ndjson"])
-            verified = run(host, *cmd)
-            require(verified["verified"] and verified["states"] == states, f"Replay failed for {folder}")
-            if field:
-                require((work / (folder + "-other.ndjson")).read_bytes() == source.read_bytes(),
-                        f"Different cross-platform replay in {folder}")
+            with TemporaryDirectory(dir=work) as scratch:
+                dest = Path(scratch) / "restored.ndjson"
+                if field:
+                    cmd.extend(["--trace", dest.relative_to(work).as_posix()])
+                verified = run(host, *cmd)
+                require(verified["verified"] and verified["states"] == states, f"Replay failed for {folder}")
+                if field:
+                    require(trace_summary(dest) == summaries[source_platform], f"Different replay in {folder}")
             require(before == signatures(work / folder), "Replay modified the recording")
-        exchanges.append(dict(name=name, states=states, traceSha256=sha256(source.read_bytes()).hexdigest(),
+        exchanges.append(dict(name=name, states=states, traceSha256=digest,
                               replayWindowsToLinux=True, replayLinuxToWindows=True))
         print(name, states, "states, both directions", flush=True)
 
@@ -136,13 +146,30 @@ def scan(args, work):
     exchange("islands-512", ["run", "--preset", "integrated", "--seed", "42", "--match-seed", "42",
                              "--width", "128", "--depth", "128", "--count", "256"], field=True)
     require(exchanges[-1]["states"] == 122, "Large map has a different duration")
+    if args.exercise:
+        exchange("exercise", ["run", "--preset", "exercise"], field=True)
+        require(exchanges[-1]["states"] == 561, "Exercise ended at a different tick")
+        run("windows", "field", "generate", "--preset", "exercise", "--out", "kit.json")
+        run("linux", "field", "equip", "--scenario", "kit.json", "--unit", "A1",
+            "--socket", "link/channel", "--part", "regular", "--out", "regular.json")
+        run("windows", "field", "budget", "--scenario", "regular.json", "--team", "A",
+            "--limit", "875", "--out", "exact.json")
+        bills = [run(p, "field", "costs", "--scenario", "exact.json") for p in ("windows", "linux")]
+        require(bills[0] == bills[1] and bills[0]["teams"][0]["remaining"] == 0,
+                "Inconsistent bill after nested part exchange")
+        for platform in ("windows", "linux"):
+            run(platform, "field", "budget", "--scenario", "exact.json", "--team", "A",
+                "--limit", "874", "--out", "rejected.json", exit_code=2)
+            require(not (work / "rejected.json").exists(), "Over-budget side effect")
+        exchange("exercise-refitted", ["run", "--scenario", "exact.json"], field=True)
     # For a graphical Linux run, replay a byte-for-byte copy on both executables.
-    # This option is intended only for outputs from check-ui.sh and check-fields.sh.
     gui = {}
-    for kind, folder, field in (("markers", args.markers, False), ("fields", args.fields, True)):
+    for kind, folder, field, count in (("markers", args.markers, False, 5), ("fields", args.fields, True, 9),
+                                       ("exercise", args.exercise, True, 2)):
         if folder is None:
             continue
-        require(read(folder / ("fields.json" if field else "ui.json"))["passed"], "Missing GUI checks")
+        checks_file = "verification.json" if kind == "exercise" else ("fields.json" if field else "ui.json")
+        require(read(folder / checks_file)["passed"], "Missing GUI checks")
         recordings = folder / "user" / ("fields" if field else "matches")
         checks = []
         for file in sorted(recordings.glob("*/match.json")):
@@ -157,7 +184,7 @@ def scan(args, work):
             require(linux_check["verified"] and linux_check == windows_check, "GUI recording differs on Windows")
             require(before == signatures(box), "GUI recording changed")
             checks.append(linux_check)
-        require(len(checks) == (9 if field else 5), f"Unexpected number of {kind} UI matches")
+        require(len(checks) == count, f"Unexpected number of {kind} UI matches")
         gui[kind] = dict(count=len(checks), states=sum(c["states"] for c in checks), replays=checks)
     # Verify that a damaged copy produces a recording error on both platforms.
     damaged = shutil.copytree(work / "late-bell-windows", work / "damaged")
@@ -179,6 +206,7 @@ def main():
     p.add_argument("--runner", type=Path, required=True)
     p.add_argument("--markers", type=Path, help="Successful tools/check-ui.sh output directory")
     p.add_argument("--fields", type=Path, help="Successful tools/check-fields.sh output directory")
+    p.add_argument("--exercise", type=Path, help="Also verify equipment exchanges and tools/check-exercise.sh output")
     p.add_argument("--out", type=Path, required=True)
     args = p.parse_args()
     with TemporaryDirectory(dir=args.windows.resolve().parent) as directory:
