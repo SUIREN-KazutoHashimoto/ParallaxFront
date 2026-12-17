@@ -1,0 +1,9 @@
+{
+  "id": "tank",
+  "nameKey": "pf.exercise:tank",
+  "layer": "ground",
+  "shapeId": "tank",
+  "colorKey": "team",
+  "ruleId": "collect-v1",
+  "stepTicks": 15
+}

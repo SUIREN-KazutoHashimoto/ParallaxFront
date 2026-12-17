@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Parallax Front survey-v1 locale",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["language", "strings"],
+  "properties": {
+    "language": {
+      "type": "string",
+      "pattern": "^[a-z]{2,3}(?:-[A-Z][a-z]{3})?(?:-(?:[A-Z]{2}|[0-9]{3}))?(?![\\s\\S])"
+    },
+    "strings": {
+      "type": "object",
+      "minProperties": 1,
+      "maxProperties": 256,
+      "propertyNames": {
+        "type": "string",
+        "maxLength": 113,
+        "pattern": "^(?=[^:]{1,64}:)[a-z][a-z0-9]*(?:\\.[a-z][a-z0-9]*)+:[a-z][a-z0-9_-]{0,47}(?![\\s\\S])"
+      },
+      "additionalProperties": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 96,
+        "pattern": "^(?=.*\\S)[^\\u0000-\\u001f\\u007f-\\u009f\\u2028-\\u202e\\u2066-\\u2069]+(?![\\s\\S])"
+      }
+    }
+  }
+}

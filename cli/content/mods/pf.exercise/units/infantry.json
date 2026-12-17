@@ -1,0 +1,9 @@
+{
+  "id": "infantry",
+  "nameKey": "pf.exercise:infantry",
+  "layer": "ground",
+  "shapeId": "infantry",
+  "colorKey": "team",
+  "ruleId": "collect-v1",
+  "stepTicks": 46
+}

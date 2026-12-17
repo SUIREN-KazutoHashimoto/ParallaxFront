@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "phase.reply",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "choice"
+  ],
+  "properties": {
+    "choice": {
+      "enum": [
+        "keep",
+        "score",
+        "bonus"
+      ]
+    }
+  }
+}

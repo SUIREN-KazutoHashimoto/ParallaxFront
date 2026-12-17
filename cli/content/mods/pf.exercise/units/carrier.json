@@ -1,0 +1,9 @@
+{
+  "id": "carrier",
+  "nameKey": "pf.exercise:carrier",
+  "layer": "ground",
+  "shapeId": "carrier",
+  "colorKey": "team",
+  "ruleId": "collect-v1",
+  "stepTicks": 11
+}

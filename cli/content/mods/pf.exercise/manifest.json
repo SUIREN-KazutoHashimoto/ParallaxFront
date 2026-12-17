@@ -1,0 +1,44 @@
+{
+  "modApi": 1,
+  "id": "pf.exercise",
+  "version": "1.0.0",
+  "name": "Parallax Front / Strait Exercise",
+  "requires": [
+    {
+      "id": "pf.survey",
+      "version": "1.0.0"
+    }
+  ],
+  "content": [
+    {
+      "kind": "unit",
+      "id": "infantry",
+      "file": "units/infantry.json"
+    },
+    {
+      "kind": "unit",
+      "id": "tank",
+      "file": "units/tank.json"
+    },
+    {
+      "kind": "unit",
+      "id": "carrier",
+      "file": "units/carrier.json"
+    },
+    {
+      "kind": "unit",
+      "id": "jet",
+      "file": "units/jet.json"
+    },
+    {
+      "kind": "unit",
+      "id": "ship",
+      "file": "units/ship.json"
+    },
+    {
+      "kind": "scenario",
+      "id": "exercise",
+      "file": "scenarios/exercise.json"
+    }
+  ]
+}

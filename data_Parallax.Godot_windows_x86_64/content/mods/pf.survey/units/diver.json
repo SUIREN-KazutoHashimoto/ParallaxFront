@@ -1,0 +1,9 @@
+{
+  "id": "diver",
+  "nameKey": "pf.survey:diver",
+  "layer": "underwater",
+  "shapeId": "sub",
+  "colorKey": "team",
+  "ruleId": "collect-v1",
+  "stepTicks": 10
+}

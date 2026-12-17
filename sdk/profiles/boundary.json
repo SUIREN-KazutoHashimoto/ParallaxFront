@@ -1,0 +1,11 @@
+{
+  "profileVersion": 1,
+  "enabled": [
+    {
+      "id": "pf.base",
+      "version": "1.0.0"
+    }
+  ],
+  "scenario": "pf.base:boundary",
+  "palette": "pf.base:standard"
+}

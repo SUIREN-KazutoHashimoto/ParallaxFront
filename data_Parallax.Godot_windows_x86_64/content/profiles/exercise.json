@@ -1,0 +1,11 @@
+{
+  "profileVersion": 1,
+  "enabled": [
+    {
+      "id": "pf.exercise",
+      "version": "1.0.0"
+    }
+  ],
+  "scenario": "pf.exercise:exercise",
+  "palette": "pf.base:standard"
+}

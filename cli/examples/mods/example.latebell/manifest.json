@@ -1,0 +1,24 @@
+{
+  "modApi": 1,
+  "id": "example.latebell",
+  "version": "1.0.0",
+  "name": "Late Bell",
+  "requires": [
+    {
+      "id": "pf.base",
+      "version": "1.0.0"
+    }
+  ],
+  "content": [
+    {
+      "kind": "scenario",
+      "id": "late-bell",
+      "file": "scenarios/late-bell.json"
+    },
+    {
+      "kind": "palette",
+      "id": "orchid",
+      "file": "palettes/orchid.json"
+    }
+  ]
+}
