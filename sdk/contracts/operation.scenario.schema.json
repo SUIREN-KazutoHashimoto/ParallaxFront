@@ -1,0 +1,83 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Parallax Front operation-v1 scenario",
+  "description": "Portable operation input. Run operation validate to check identity, attachment compatibility, capacity and the two budgets.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["roster"],
+  "properties": {
+    "ruleset": {"const": "operation-v1", "default": "operation-v1"},
+    "size": {"const": 4096, "default": 4096},
+    "seed": {"type": "integer", "minimum": 0, "maximum": 2147483647, "default": 42},
+    "seconds": {"type": "integer", "minimum": 1, "maximum": 3600, "default": 900},
+    "holdSeconds": {"type": "integer", "minimum": 1, "maximum": 3600, "default": 30},
+    "budget": {"type": "integer", "minimum": 1, "maximum": 1000000, "default": 250000},
+    "roster": {
+      "type": "array", "minItems": 2, "maxItems": 8192,
+      "items": {"$ref": "#/$defs/entry"},
+      "allOf": [
+        {"contains": {"properties": {"team": {"const": 0}}}},
+        {"contains": {"properties": {"team": {"const": 1}}}}
+      ]
+    }
+  },
+  "$defs": {
+    "coord": {"type": "number", "minimum": 0, "exclusiveMaximum": 4096},
+    "ground": {"enum": ["Infantry", "LightTank", "Tank", "HeavyTank", "Four", "Six", "Eight", "Truck", "Transport", "Recovery"]},
+    "air": {"enum": ["Jet", "Twin", "Delta", "Sweep", "Cargo", "Helicopter", "Tilt"]},
+    "water": {"enum": ["Warship", "Boat", "Support", "Sub"]},
+    "entry": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "team", "kind", "x", "z", "gear"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,47}(?![\\s\\S])"},
+        "team": {"type": "integer", "enum": [0, 1]},
+        "kind": {"oneOf": [{"$ref": "#/$defs/ground"}, {"$ref": "#/$defs/air"}, {"$ref": "#/$defs/water"}]},
+        "x": {"$ref": "#/$defs/coord"},
+        "z": {"$ref": "#/$defs/coord"},
+        "gear": {"type": "array", "maxItems": 32, "items": {"$ref": "#/$defs/mount"}}
+      },
+      "allOf": [
+        {"if": {"properties": {"kind": {"$ref": "#/$defs/ground"}}}, "then": {"properties": {"z": {"maximum": 2560}}}},
+        {"if": {"properties": {"kind": {"$ref": "#/$defs/water"}}}, "then": {"properties": {"z": {"exclusiveMinimum": 2560}}}}
+      ]
+    },
+    "stack": {"pattern": "^(grenade|smoke|flare|mine|ammo|shell|medical|repair|supply)-[1-5](?![\\s\\S])"},
+    "part": {
+      "type": "string",
+      "anyOf": [
+        {"$ref": "#/$defs/stack"},
+        {"pattern": "^(pistol|rifle|smg|precision|light|heavy|rocket|launcher|vehicle|cannon|main|airgun|naval|torpedo|aam|agm|sam|ssm|asm|rack|radar|sonar|optics|night|vest|armor|fire|radio|relay|map|memory|pack|pouch|power|cell|bay|seat|rescue|stretcher|recovery|link)-[1-5](?![\\s\\S])"}
+      ]
+    },
+    "mount": {
+      "$ref": "#/$defs/component",
+      "properties": {"children": {"items": {"$ref": "#/$defs/child"}}}
+    },
+    "child": {
+      "$ref": "#/$defs/component",
+      "properties": {"children": {"items": {"$ref": "#/$defs/grandchild"}}}
+    },
+    "grandchild": {
+      "$ref": "#/$defs/component",
+      "properties": {"children": {"items": {"$ref": "#/$defs/leaf"}}}
+    },
+    "leaf": {
+      "$ref": "#/$defs/component",
+      "properties": {"children": {"maxItems": 0}}
+    },
+    "component": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "part", "count", "children"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,48}(?![\\s\\S])"},
+        "part": {"$ref": "#/$defs/part"},
+        "count": {"type": "integer", "minimum": 1, "maximum": 99},
+        "children": {"type": "array", "maxItems": 8}
+      },
+      "if": {"properties": {"part": {"$ref": "#/$defs/stack"}}},
+      "then": {"properties": {"children": {"maxItems": 0}}},
+      "else": {"properties": {"count": {"const": 1}}}
+    }
+  }
+}

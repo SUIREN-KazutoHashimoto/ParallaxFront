@@ -18,8 +18,9 @@ with tempfile.TemporaryDirectory() as directory:
             glyphs.add(chr(n))
         except UnicodeEncodeError:
             pass
-    for source in client.glob("**/*.cs"):
-        if ".godot" not in source.parts:
+    # Operation has user-facing names and validation messages in its shared catalog.
+    for folder in (client, root / "src/Parallax.Core/Operations"):
+        for source in folder.glob("*.cs"):
             glyphs.update(source.read_text(encoding="utf-8"))
     text = Path(directory) / "glyphs.txt"
     text.write_text("".join(sorted(glyphs)), encoding="utf-8")

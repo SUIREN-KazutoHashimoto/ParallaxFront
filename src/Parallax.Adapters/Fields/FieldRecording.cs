@@ -140,9 +140,9 @@ public sealed partial class FieldRecording
     {
         var header = JsonData.Read<RecordingHeader>(ReadInside(directory, "match.json", DataLimit));
         bool legacy = header.FormatVersion == 2 && header.Build is Product.SurveyBuild or Product.EditorBuild;
-        bool current = header.FormatVersion == 3 && header.Build is Product.Build or Product.ExerciseBuild or Product.AnalysisBuild or Product.PhaseBuild;
+        bool current = header.FormatVersion == 3 && header.Build is Product.Build or Product.ArenaBuild or Product.ExerciseBuild or Product.AnalysisBuild or Product.PhaseBuild;
         if (!legacy && !current || header.Ruleset != FieldScenario.Rule || header.MatchId == Guid.Empty ||
-            header.ParentId != null && header.Build is not (Product.Build or Product.ExerciseBuild or Product.AnalysisBuild))
+            header.ParentId != null && header.Build is not (Product.Build or Product.ArenaBuild or Product.ExerciseBuild or Product.AnalysisBuild))
             throw new ReplayError("compatibility", Product.Build + "/" + FieldScenario.Rule, "unsupported");
 
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -177,7 +177,7 @@ public sealed partial class FieldRecording
         Same("mods.lock.json", config, JsonData.Write(content.Lock));
         foreach (var (name, bytes) in content.Files) CheckDigest("content/" + name, JsonData.Digest(bytes.AsSpan()));
 
-        if (header.Build != Product.Build && content.Draft.Roster.Any(u =>
+        if (header.Build is not (Product.Build or Product.ArenaBuild) && content.Draft.Roster.Any(u =>
             u.Equipment?.At("arena") != null || u.Equipment?.At("pack") != null))
             throw new ReplayError("compatibility", Product.Build + "/" + FieldScenario.Rule, "unsupported");
 

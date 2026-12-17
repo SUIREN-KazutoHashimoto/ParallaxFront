@@ -2,6 +2,8 @@
 
 同じ場所にいる駒でも、届いた情報によって行動が変わる様子を観戦するシミュレーターです。3D の地表を歩くように移動し、上空へ飛び上がり、各陣営の判断を記録から見直せます。
 
+- [統合作戦の編成、部品、記録の仕様](sdk/08_OPERATION_JA.md)
+- [P7 の勝敗、処理時間と配布版の検証](docs/P7-validation.md)
 - [模擬戦の100部品、手の選択と判定](sdk/07_ARENA_JA.md)
 - [模擬戦と装備の検証](docs/P6-validation.md)
 - [合同演習と装備・予算の検証](docs/P5-validation.md)
@@ -20,6 +22,14 @@
 - [MOD API 1](handoff/03_MOD_SDK_v1.md)
 
 ## 最初に試すこと
+
+起動すると「統合作戦」で両陣営の計1,872ユニットが動き始めます。全体視点のまま Space で停止し、「交戦へ」を押してください。最初の交戦は25.2秒です。左右矢印で0.1秒ずつ進めたり戻したりできます。右ドラッグで見回し、WASD で移動し、Q / E で高度を変えます。G で地上、O で全景、F で選択中のユニットを追従します。
+
+「初期編成」で各陣営の歩兵800人、車両80両、航空機40機、艦艇16隻の構成や装備を変更できます。予算は各陣営250,000点です。「記録」には保存先が表示されます。配布した `.pfop` をそこに置き、一覧を開き直すと、同じ試合を再生できます。
+
+## 以前のシナリオを試す
+
+「メニュー」から従来のシナリオへ移れます。起動時の引数に `-- --legacy` を指定すると直接開けます。
 
 「模擬戦」で「試合を開始」を押すと、3秒ごとに駒の分身が札を出します。右側に選択理由、左上に確定した2人の手が出ます。「次の判定」で1ラウンドずつ進められます。試合前の「初期配置」→「装備・予算」で A1 の「朝の光」を「水の輪」に替えて、同じ海峡の勝者を比べてみてください。「携行品」→「外観を見る」で装備を着けた姿を回して確認できます。
 
@@ -61,6 +71,7 @@ godot --path client/Parallax.Godot
 初回に NuGet のパッケージを復元します。PowerShell の場合は `$env:PF_LARGE_MOD_TESTS = "1"` をテスト前に指定してください。画面を使う検査は Linux のグラフィカルセッションで実行します。各出力名は新しいものにしてください。
 
 ```bash
+godot --path client/Parallax.Godot --resolution 1280x800 -- --operation "$PWD/artifacts/first-operation" checks
 tools/check-ui.sh artifacts/first-ui
 tools/check-fields.sh artifacts/first-fields
 tools/check-arena.sh artifacts/first-arena-ui
@@ -78,8 +89,8 @@ tools/field-flight.sh artifacts/first-islands
 [公式の .NET 用エクスポートテンプレート](https://godotengine.org/download/archive/4.8-stable/) をエディターと同じ版で用意します。Linux x64 から両プラットフォーム用の自己完結版を作成し、展開して確認できます。
 
 ```bash
-python3 tools/package.py --stage P6 --out artifacts/dist
-python3 tools/check-package.py --stage P6 --out artifacts/dist
+python3 tools/package.py --stage P7 --out artifacts/dist
+python3 tools/check-package.py --stage P7 --out artifacts/dist
 ```
 
 Windows 版では PE 形式、アーキテクチャ、依存物、同梱データ、ZIP の整合性を検査します。Linux 版ではシステムの .NET SDK に依存せずにゲームを起動し、配布 CLI で受入試験を実行します。Windows 上での画面確認はこのスクリプトに含まれません。Wine での配布物間の検証、地形条件を変えた試合と画質別の計測は、[観戦版の検証記録](docs/P4-validation.md) に手順があります。

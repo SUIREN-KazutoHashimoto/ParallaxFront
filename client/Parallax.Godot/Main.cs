@@ -61,6 +61,7 @@ public partial class Main : Node
         var bounds = SpectatorRect(GetViewport());
         GetNode<CanvasLayer>("Hud").Offset = -bounds.Position;
         if (expanded) FitStage(bounds);
+        operationDesk?.FitScreen(bounds);
         fieldDesk?.FitScreen(bounds);
     }
 
@@ -100,6 +101,7 @@ public partial class Main : Node
             choice = library.Standard;
             setup = new Preparation(choice.Resolve());
             BuildHeader();
+            Button(root, "統合戦", 331, 19, 97, 42, () => Guard(OpenOperation), 15, true);
             BuildBoard();
             BuildSetup();
             BuildObserver();
@@ -111,6 +113,11 @@ public partial class Main : Node
             Prepare();
             Guard(library.EnsureFolders);
             GD.Print($"Parallax Front {Product.Build} / {OS.GetName()} / {Active.Scenario.Id}");
+            if (evidence == null && OS.GetCmdlineUserArgs() is [] or ["--operation", ..])
+            {
+                OpenOperation();
+                return;
+            }
             if (measure)
             {
                 EnterFields();
@@ -385,7 +392,7 @@ public partial class Main : Node
 
     public override void _UnhandledKeyInput(InputEvent input)
     {
-        if (fieldDesk != null) return;
+        if (fieldDesk != null || operationDesk != null) return;
         if (input is not InputEventKey { Pressed: true, Echo: false } key) return;
         if (overlay != null)
         {

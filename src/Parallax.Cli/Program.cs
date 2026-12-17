@@ -17,6 +17,7 @@ internal static partial class Program
                 [] or ["--help"] or ["help"] => new
                 {
                     build = Product.Build,
+                    operationCommands = OperationHelp,
                     fieldCommands = FieldHelp,
                     commands = new[]
                     {
@@ -28,6 +29,7 @@ internal static partial class Program
                 },
                 ["validate", var file] => Validate(file),
                 ["verify-suite", var folder, "--trace-dir", var dest] => Suite(folder, dest),
+                ["operation", .. var operation] => Operations(operation),
                 ["field", .. var field] => Field(field),
                 ["mods", "validate", .. var options] => Mods(Parse(options, "--root", "--profile", "--lock")),
                 ["run", .. var options] => Run(Parse(options, "--root", "--profile", "--trace", "--out")),

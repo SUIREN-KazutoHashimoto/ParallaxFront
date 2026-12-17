@@ -285,7 +285,8 @@ def main():
     for batch in batches:
         print(f"Schema expectations OK for {len(batch)} mutations")
     if args.cli:
-        with TemporaryDirectory(dir=SDK) as temp:
+        # Keep transient recordings out of the tree scanned by both desktop packagers.
+        with TemporaryDirectory(prefix="parallax-survey-") as temp:
             check_cli(args.cli.resolve(), batches, grid, entries, Path(temp))
     else:
         print("CLI and semantic checks skipped. Supply --cli to include them.")

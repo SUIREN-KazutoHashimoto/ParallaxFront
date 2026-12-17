@@ -1,6 +1,7 @@
 """Inspect trusted local desktop exports, then smoke-test the extracted Linux build without a system SDK."""
 
 import argparse
+from collections import Counter
 import hashlib
 import json
 import os
@@ -157,7 +158,36 @@ def verify_files(app, rid):
     return {"fileCount": len(actual), "runtime": version, "architecture": "x86_64"}
 
 
-def smoke_linux(app, logs):
+def smoke_operation(run, cli, home):
+    """Exercise the catalog, formation, recording and replay using only the published CLI."""
+    def invoke(name, *args):
+        return json.loads(run("operation-" + name, cli, "operation", name, *args))
+
+    catalog = invoke("catalog")
+    families = Counter(item["family"] for item in catalog["parts"])
+    require(catalog["ruleset"] == "operation-v1" and len(catalog["bodies"]) >= 21
+            and len(families) >= 50 and min(families.values()) >= 5, "Operation catalog incomplete")
+    scenario = home / "standard.json"
+    match = home / "standard.pfop"
+    initial = invoke("generate", "--out", scenario)["formation"]
+    validated = invoke("validate", scenario)
+    require(initial == validated and initial["valid"] and initial["units"] == 1872
+            and initial["budget"] == 250000 and len(initial["teams"]) == 2, "Operation formation mismatch")
+    for team in initial["teams"]:
+        counts = {row["kind"]: row["count"] for row in team["breakdown"]}
+        require(team["units"] == 936 and counts.get("Infantry") == 800 and team["cost"] <= 200000
+                and team["remaining"] == initial["budget"] - team["cost"], "Operation budget or units mismatch")
+    result = invoke("run", "--scenario", scenario, "--until", "120", "--out", match)["result"]
+    replay = invoke("replay", match, "--verify")
+    require(replay["verified"] and replay["result"] == result and result["tick"] == 120
+            and result["units"] == 1872, "Operation replay mismatch")
+    return {"operation": {"families": len(families), "parts": len(catalog["parts"]),
+                          "bodies": len(catalog["bodies"]), "units": initial["units"],
+                          "costs": [team["cost"] for team in initial["teams"]],
+                          "replayedTick": result["tick"], "digest": result["digest"]}}
+
+
+def smoke_linux(app, logs, operation):
     original = {p: digest(app / p) for p in files(app)}
     home = app.parent / "home"
     home.mkdir()
@@ -172,11 +202,17 @@ def smoke_linux(app, logs):
         require(result.returncode == 0, f"{name} failed. See {log}")
         return log.read_text(encoding="utf-8")
 
-    startup = run("game", app / "ParallaxFront.x86_64", "--headless", "--audio-driver", "Dummy", "--quit-after", "4")
+    game = (app / "ParallaxFront.x86_64", "--headless", "--audio-driver", "Dummy", "--quit-after", "4")
+    startup = run("game", *game)
+    if operation:
+        require("operation-v1" in startup and "ERROR:" not in startup and "Startup failed" not in startup,
+                "Operation startup failed. See game.log")
+        startup += "\n" + run("game-legacy", *game, "--", "--legacy")
     build = re.search(r"Parallax Front (\S+) / Linux / boundary", startup)
     require(build and "Startup failed" not in startup and "ERROR:" not in startup,
             "Startup check failed. See game.log")
     cli = app / "cli/Parallax.Cli"
+    additional = smoke_operation(run, cli, home) if operation else {}
     acceptance = logs / "accept-p0"
     run("cli", sys.executable, "-B", ROOT / "tools/accept-p0.py", "--cli", cli, "--out", acceptance)
     report = json.loads((acceptance / "report.json").read_bytes())
@@ -232,7 +268,7 @@ def smoke_linux(app, logs):
         expected = acceptance / ("traces/boundary.ndjson" if profile == "boundary" else "late-bell.ndjson")
         require(trace.read_bytes() == expected.read_bytes(), f"Incorrect shipped scenario: {profile}")
     require(original == {p: digest(app / p) for p in files(app)}, "Installed files changed while running")
-    return {"headlessStartup": True, "build": build.group(1), "startupWarnings": startup.count("WARNING:"),
+    return {**additional, "headlessStartup": True, "build": build.group(1), "startupWarnings": startup.count("WARNING:"),
             "verifiedStates": report["totalStates"], "surveyStates": survey["totalStates"],
             "phaseChecks": len(policy["checks"]), "phaseStates": sum(c.get("states", 0) for c in policy["checks"]),
             "editorCommands": len(manual["commands"]), "planningChecks": len(placement["checks"]),
@@ -257,7 +293,7 @@ def check(out, stage, logs, report):
             details = verify_files(app, rid)
             report[rid] = dict(details, sha256=checksum)
             if rid == "linux-x64":
-                report[rid].update(smoke_linux(app, logs))
+                report[rid].update(smoke_linux(app, logs, int(stage.split("-")[0][1:]) >= 7))
             else:
                 report[rid]["execution"] = "not run (static inspection only)"
     require(report["linux-x64"]["runtime"] == report["win-x64"]["runtime"], "Platform runtime mismatch")
@@ -267,7 +303,7 @@ def check(out, stage, logs, report):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, required=True, help="Directory produced by package.py")
-    parser.add_argument("--stage", default="P0")
+    parser.add_argument("--stage", default="P7")
     parser.add_argument("--evidence", type=Path, help="New evidence directory. Defaults to OUT/logs/check")
     args = parser.parse_args()
     if not args.out.is_dir() or not re.fullmatch(r"P[0-9]+(?:-r[1-9][0-9]*)?", args.stage):
