@@ -207,6 +207,7 @@ def smoke_linux(app, logs, operation):
     if operation:
         require("operation-v1" in startup and "ERROR:" not in startup and "Startup failed" not in startup,
                 "Operation startup failed. See game.log")
+        require("ObjectDB instances were leaked" not in startup, "Resources leaked at startup. See game.log")
         startup += "\n" + run("game-legacy", *game, "--", "--legacy")
     build = re.search(r"Parallax Front (\S+) / Linux / boundary", startup)
     require(build and "Startup failed" not in startup and "ERROR:" not in startup,

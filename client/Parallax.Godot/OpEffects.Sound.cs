@@ -20,6 +20,8 @@ internal sealed partial class OpEffects
         private int capacity;
         private long updated;
         private double reserve;
+        // Headless runs have no listener device. Keep the PCM mixer available for offline use.
+        private readonly bool liveOutput = DisplayServer.GetName() != "headless";
         private bool muted;
 
         public bool Muted
@@ -115,7 +117,7 @@ internal sealed partial class OpEffects
             bool coast = eye.Z >= 2545;
             ambience.Update(listener, eye.Y - OpLandscape.Height(eye.X, eye.Z),
                 coast ? 0 : null, coast && eye.Y < 0, false, engines);
-            if (muted) return;
+            if (muted || !liveOutput) return;
             long stamp = System.Diagnostics.Stopwatch.GetTimestamp();
             if (output == null || !player.Playing)
             {
