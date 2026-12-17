@@ -1,0 +1,69 @@
+{
+  "modApi": 1,
+  "id": "pf.survey",
+  "version": "1.0.0",
+  "name": "Parallax Front / Survey",
+  "requires": [
+    {
+      "id": "pf.base",
+      "version": "1.0.0"
+    }
+  ],
+  "content": [
+    {
+      "kind": "unit",
+      "id": "rover",
+      "file": "units/rover.json"
+    },
+    {
+      "kind": "unit",
+      "id": "skimmer",
+      "file": "units/skimmer.json"
+    },
+    {
+      "kind": "unit",
+      "id": "diver",
+      "file": "units/diver.json"
+    },
+    {
+      "kind": "unit",
+      "id": "tilt",
+      "file": "units/tilt.json"
+    },
+    {
+      "kind": "scoreRule",
+      "id": "rally",
+      "file": "rules/rally.json"
+    },
+    {
+      "kind": "mapPreset",
+      "id": "map-ground",
+      "file": "maps/map-ground.json"
+    },
+    {
+      "kind": "scenario",
+      "id": "ground",
+      "file": "scenarios/ground.json"
+    },
+    {
+      "kind": "mapPreset",
+      "id": "map-sea",
+      "file": "maps/map-sea.json"
+    },
+    {
+      "kind": "scenario",
+      "id": "sea",
+      "file": "scenarios/sea.json"
+    },
+    {
+      "kind": "mapPreset",
+      "id": "map-integrated",
+      "file": "maps/map-integrated.json"
+    },
+    {
+      "kind": "scenario",
+      "id": "integrated",
+      "file": "scenarios/integrated.json"
+    }
+  ]
+}

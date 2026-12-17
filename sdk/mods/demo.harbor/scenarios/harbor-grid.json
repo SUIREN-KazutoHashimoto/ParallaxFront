@@ -1,0 +1,181 @@
+{
+  "schemaVersion": 2,
+  "scenarioId": "harbor-grid",
+  "ruleset": "survey-v1",
+  "generatorVersion": "islands-v1",
+  "generation": {
+    "preset": "sea",
+    "width": 12,
+    "depth": 12,
+    "landPercent": 17,
+    "relief": 6,
+    "seed": 145,
+    "generatorVersion": "islands-v1"
+  },
+  "matchSeed": 17,
+  "timeLimitSeconds": 10,
+  "map": {
+    "width": 12,
+    "depth": 12,
+    "seaLevel": 0,
+    "heights": [
+      2, 1, -3, -4, -5, -6, -6, -6, -6, -5, -4, -3,
+      2, 1, -3, -4, -5, -6, -6, -6, -6, -5, -4, -3,
+      2, 1, -3, -4, -5, -6, -6, -6, -6, -5, -4, -3,
+      2, 1, -3, -4, -5, -6, -6, -6, -6, -5, -4, -3,
+      2, 1, -3, -4, -5, -6, -6, -6, -6, -5, -4, -3,
+      2, 1, -3, -4, -5, -6, -6, -6, -6, -5, -4, -3,
+      2, 1, -3, -4, -5, -6, -6, -6, -6, -5, -4, -3,
+      2, 1, -3, -4, -5, -6, -6, -6, -6, -5, -4, -3,
+      2, 1, -3, -4, -5, -6, -6, -6, -6, -5, -4, -3,
+      2, 1, -3, -4, -5, -6, -6, -6, -6, -5, -4, -3,
+      2, 1, -3, -4, -5, -6, -6, -6, -6, -5, -4, -3,
+      2, 1, -3, -4, -5, -6, -6, -6, -6, -5, -4, -3
+    ],
+    "land": [
+      true, true, false, false, false, false, false, false, false, false, false, false,
+      true, true, false, false, false, false, false, false, false, false, false, false,
+      true, true, false, false, false, false, false, false, false, false, false, false,
+      true, true, false, false, false, false, false, false, false, false, false, false,
+      true, true, false, false, false, false, false, false, false, false, false, false,
+      true, true, false, false, false, false, false, false, false, false, false, false,
+      true, true, false, false, false, false, false, false, false, false, false, false,
+      true, true, false, false, false, false, false, false, false, false, false, false,
+      true, true, false, false, false, false, false, false, false, false, false, false,
+      true, true, false, false, false, false, false, false, false, false, false, false,
+      true, true, false, false, false, false, false, false, false, false, false, false,
+      true, true, false, false, false, false, false, false, false, false, false, false
+    ]
+  },
+  "regions": {
+    "ground": [
+      false, false, false, false, false, false, false, false, false, false, false, false,
+      false, false, false, false, false, false, false, false, false, false, false, false,
+      false, false, false, false, false, false, false, false, false, false, false, false,
+      false, false, false, false, false, false, false, false, false, false, false, false,
+      false, false, false, false, false, false, false, false, false, false, false, false,
+      false, false, false, false, false, false, false, false, false, false, false, false,
+      false, false, false, false, false, false, false, false, false, false, false, false,
+      false, false, false, false, false, false, false, false, false, false, false, false,
+      false, false, false, false, false, false, false, false, false, false, false, false,
+      false, false, false, false, false, false, false, false, false, false, false, false,
+      false, false, false, false, false, false, false, false, false, false, false, false,
+      false, false, false, false, false, false, false, false, false, false, false, false
+    ],
+    "air": [
+      true, true, true, true, true, true, true, true, true, true, true, true,
+      true, true, true, true, true, true, true, true, true, true, true, true,
+      true, true, true, true, true, true, true, true, true, true, true, true,
+      true, true, true, true, true, true, true, true, true, true, true, true,
+      true, true, true, true, true, true, true, true, true, true, true, true,
+      true, true, true, true, true, true, true, true, true, true, true, true,
+      true, true, true, true, true, true, true, true, true, true, true, true,
+      true, true, true, true, true, true, true, true, true, true, true, true,
+      true, true, true, true, true, true, true, true, true, true, true, true,
+      true, true, true, true, true, true, true, true, true, true, true, true,
+      true, true, true, true, true, true, true, true, true, true, true, true,
+      true, true, true, true, true, true, true, true, true, true, true, true
+    ],
+    "airCeiling": 18,
+    "surface": true,
+    "underwater": true
+  },
+  "teams": [
+    {
+      "id": "A",
+      "name": "西岸",
+      "color": "#007C91",
+      "placement": "manual",
+      "phase": "keep"
+    },
+    {
+      "id": "B",
+      "name": "東岸",
+      "color": "#E28624",
+      "placement": "manual",
+      "phase": "keep"
+    }
+  ],
+  "unitCatalog": [
+    {
+      "id": "skiff",
+      "nameKey": "demo.harbor:skiff",
+      "layer": "surface",
+      "shapeId": "boat",
+      "colorKey": "team",
+      "ruleId": "collect-v1",
+      "stepTicks": 2
+    }
+  ],
+  "roster": [
+    {
+      "id": "A1",
+      "team": "A",
+      "type": "skiff",
+      "position": {
+        "x": 2,
+        "y": 0,
+        "z": 5
+      },
+      "fixed": true,
+      "delayTicks": 1,
+      "readyTick": 0
+    },
+    {
+      "id": "B1",
+      "team": "B",
+      "type": "skiff",
+      "position": {
+        "x": 10,
+        "y": 0,
+        "z": 5
+      },
+      "fixed": true,
+      "delayTicks": 1,
+      "readyTick": 0
+    }
+  ],
+  "slots": [
+    {
+      "id": "A-slot",
+      "team": "A",
+      "layer": "surface",
+      "position": {
+        "x": 2,
+        "y": 0,
+        "z": 5
+      }
+    },
+    {
+      "id": "B-slot",
+      "team": "B",
+      "layer": "surface",
+      "position": {
+        "x": 10,
+        "y": 0,
+        "z": 5
+      }
+    }
+  ],
+  "tasks": [
+    {
+      "id": "buoy",
+      "kind": "collect",
+      "layer": "surface",
+      "x": 6,
+      "z": 5,
+      "opensAt": 0
+    }
+  ],
+  "scoreRule": {
+    "collectPoints": 2,
+    "bonusPoints": 4,
+    "limit": 2,
+    "simultaneous": "share"
+  },
+  "environment": {
+    "hour": 10,
+    "weather": "clear"
+  },
+  "phaseTimesSeconds": []
+}

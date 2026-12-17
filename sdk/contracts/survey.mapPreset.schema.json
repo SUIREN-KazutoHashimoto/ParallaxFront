@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Parallax Front survey-v1 mapPreset",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["preset", "width", "depth", "landPercent", "relief", "seed", "generatorVersion"],
+  "properties": {
+    "preset": {"enum": ["ground", "sea", "integrated"]},
+    "width": {"type": "integer", "minimum": 12, "maximum": 128},
+    "depth": {"type": "integer", "minimum": 12, "maximum": 128},
+    "landPercent": {"type": "integer", "minimum": 0, "maximum": 100},
+    "relief": {"type": "integer", "minimum": 2, "maximum": 24},
+    "seed": {"type": "integer", "minimum": 0, "maximum": 2147483647},
+    "generatorVersion": {"const": "islands-v1"}
+  }
+}

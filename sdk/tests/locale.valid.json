@@ -1,0 +1,8 @@
+{
+  "language": "ja",
+  "strings": {
+    "demo.harbor:skiff": "沿岸調査艇",
+    "demo.harbor:bell": "水中観測艇",
+    "demo.harbor:kite": "航空測量機"
+  }
+}

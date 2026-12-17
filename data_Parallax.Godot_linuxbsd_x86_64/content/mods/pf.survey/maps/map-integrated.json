@@ -1,0 +1,9 @@
+{
+  "preset": "integrated",
+  "width": 48,
+  "depth": 32,
+  "landPercent": 50,
+  "relief": 10,
+  "seed": 42,
+  "generatorVersion": "islands-v1"
+}

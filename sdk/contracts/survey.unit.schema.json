@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Parallax Front survey-v1 unit",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "nameKey", "layer", "shapeId", "colorKey", "ruleId", "stepTicks"],
+  "properties": {
+    "id": {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,47}(?![\\s\\S])"},
+    "nameKey": {"type": "string", "maxLength": 113, "pattern": "^[a-z][a-z0-9]*(\\.[a-z][a-z0-9]*)+:[a-z][a-z0-9_-]{0,47}(?![\\s\\S])"},
+    "layer": {"enum": ["ground", "surface", "underwater", "air"]},
+    "shapeId": {"enum": ["truck", "infantry", "tank", "carrier", "boat", "ship", "sub", "vtol", "jet"]},
+    "colorKey": {"const": "team"},
+    "ruleId": {"const": "collect-v1"},
+    "stepTicks": {"type": "integer", "minimum": 1}
+  },
+  "oneOf": [
+    {"properties": {"layer": {"const": "ground"}, "shapeId": {"const": "truck"}, "stepTicks": {"maximum": 10}}},
+    {"properties": {"layer": {"const": "ground"}, "shapeId": {"const": "infantry"}, "stepTicks": {"maximum": 60}}},
+    {"properties": {"layer": {"const": "ground"}, "shapeId": {"enum": ["tank", "carrier"]}, "stepTicks": {"maximum": 30}}},
+    {"properties": {"layer": {"const": "surface"}, "shapeId": {"const": "boat"}, "stepTicks": {"maximum": 10}}},
+    {"properties": {"layer": {"const": "surface"}, "shapeId": {"const": "ship"}, "stepTicks": {"maximum": 30}}},
+    {"properties": {"layer": {"const": "underwater"}, "shapeId": {"const": "sub"}, "stepTicks": {"maximum": 10}}},
+    {"properties": {"layer": {"const": "air"}, "shapeId": {"enum": ["vtol", "jet"]}, "stepTicks": {"maximum": 10}}}
+  ]
+}

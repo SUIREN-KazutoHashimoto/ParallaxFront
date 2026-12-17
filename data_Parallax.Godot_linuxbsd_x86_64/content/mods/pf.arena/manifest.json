@@ -1,0 +1,23 @@
+{
+  "modApi": 1,
+  "id": "pf.arena",
+  "version": "1.0.0",
+  "name": "Parallax Front / Strait Arena",
+  "requires": [
+    {
+      "id": "pf.survey",
+      "version": "1.0.0"
+    },
+    {
+      "id": "pf.exercise",
+      "version": "1.0.0"
+    }
+  ],
+  "content": [
+    {
+      "kind": "scenario",
+      "id": "arena",
+      "file": "scenarios/arena.json"
+    }
+  ]
+}

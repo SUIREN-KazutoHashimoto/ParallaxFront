@@ -1,0 +1,9 @@
+{
+  "id": "kite",
+  "nameKey": "demo.harbor:kite",
+  "layer": "air",
+  "shapeId": "vtol",
+  "colorKey": "team",
+  "ruleId": "collect-v1",
+  "stepTicks": 3
+}

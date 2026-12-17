@@ -1,0 +1,49 @@
+{
+  "modApi": 1,
+  "id": "demo.harbor",
+  "version": "1.0.0",
+  "name": "Harbor Survey",
+  "requires": [
+    {
+      "id": "pf.base",
+      "version": "1.0.0"
+    }
+  ],
+  "content": [
+    {
+      "kind": "mapPreset",
+      "id": "lagoon",
+      "file": "maps/lagoon.json"
+    },
+    {
+      "kind": "unit",
+      "id": "skiff",
+      "file": "units/skiff.json"
+    },
+    {
+      "kind": "unit",
+      "id": "bell",
+      "file": "units/bell.json"
+    },
+    {
+      "kind": "unit",
+      "id": "kite",
+      "file": "units/kite.json"
+    },
+    {
+      "kind": "scoreRule",
+      "id": "tide",
+      "file": "rules/tide.json"
+    },
+    {
+      "kind": "scenario",
+      "id": "harbor-recipe",
+      "file": "scenarios/harbor-recipe.json"
+    },
+    {
+      "kind": "scenario",
+      "id": "harbor-grid",
+      "file": "scenarios/harbor-grid.json"
+    }
+  ]
+}

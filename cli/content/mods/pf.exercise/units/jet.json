@@ -1,0 +1,9 @@
+{
+  "id": "jet",
+  "nameKey": "pf.exercise:jet",
+  "layer": "air",
+  "shapeId": "jet",
+  "colorKey": "team",
+  "ruleId": "collect-v1",
+  "stepTicks": 3
+}
