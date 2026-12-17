@@ -1,0 +1,11 @@
+{
+  "profileVersion": 1,
+  "enabled": [
+    {
+      "id": "example.latebell",
+      "version": "1.0.0"
+    }
+  ],
+  "scenario": "example.latebell:late-bell",
+  "palette": "example.latebell:orchid"
+}

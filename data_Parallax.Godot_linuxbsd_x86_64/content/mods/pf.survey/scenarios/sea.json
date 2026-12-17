@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 2,
+  "scenarioId": "sea",
+  "ruleset": "survey-v1",
+  "mapPreset": "pf.survey:map-sea",
+  "unitCatalog": [
+    "pf.survey:rover",
+    "pf.survey:skimmer",
+    "pf.survey:diver",
+    "pf.survey:tilt"
+  ],
+  "scoreRule": "pf.survey:rally",
+  "countPerTeam": 4,
+  "matchSeed": 42,
+  "timeLimitSeconds": 60
+}

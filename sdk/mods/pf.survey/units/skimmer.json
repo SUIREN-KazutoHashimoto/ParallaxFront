@@ -1,0 +1,9 @@
+{
+  "id": "skimmer",
+  "nameKey": "pf.survey:skimmer",
+  "layer": "surface",
+  "shapeId": "boat",
+  "colorKey": "team",
+  "ruleId": "collect-v1",
+  "stepTicks": 8
+}

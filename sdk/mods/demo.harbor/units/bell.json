@@ -1,0 +1,9 @@
+{
+  "id": "bell",
+  "nameKey": "demo.harbor:bell",
+  "layer": "underwater",
+  "shapeId": "sub",
+  "colorKey": "team",
+  "ruleId": "collect-v1",
+  "stepTicks": 4
+}

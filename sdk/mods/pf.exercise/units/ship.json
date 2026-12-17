@@ -1,0 +1,9 @@
+{
+  "id": "ship",
+  "nameKey": "pf.exercise:ship",
+  "layer": "surface",
+  "shapeId": "ship",
+  "colorKey": "team",
+  "ruleId": "collect-v1",
+  "stepTicks": 17
+}

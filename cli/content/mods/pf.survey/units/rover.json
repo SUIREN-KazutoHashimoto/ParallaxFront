@@ -1,0 +1,9 @@
+{
+  "id": "rover",
+  "nameKey": "pf.survey:rover",
+  "layer": "ground",
+  "shapeId": "truck",
+  "colorKey": "team",
+  "ruleId": "collect-v1",
+  "stepTicks": 10
+}

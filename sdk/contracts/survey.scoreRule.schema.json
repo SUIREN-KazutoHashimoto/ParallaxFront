@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Parallax Front survey-v1 scoreRule",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["collectPoints", "bonusPoints", "limit", "simultaneous"],
+  "properties": {
+    "collectPoints": {"type": "integer", "minimum": 1, "maximum": 1000},
+    "bonusPoints": {"type": "integer", "minimum": 1, "maximum": 1000},
+    "limit": {"type": "integer", "minimum": 1, "maximum": 100000},
+    "simultaneous": {"enum": ["share", "first"]}
+  }
+}

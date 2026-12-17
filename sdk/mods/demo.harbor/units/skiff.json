@@ -1,0 +1,9 @@
+{
+  "id": "skiff",
+  "nameKey": "demo.harbor:skiff",
+  "layer": "surface",
+  "shapeId": "boat",
+  "colorKey": "team",
+  "ruleId": "collect-v1",
+  "stepTicks": 2
+}
